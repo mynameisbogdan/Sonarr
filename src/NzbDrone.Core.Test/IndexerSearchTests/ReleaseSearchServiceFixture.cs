@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FizzWare.NBuilder;
 using FluentAssertions;
@@ -110,32 +111,32 @@ namespace NzbDrone.Core.Test.IndexerSearchTests
         {
             var result = new List<SearchCriteriaBase>();
 
-            _mockIndexer.Setup(v => v.Fetch(It.IsAny<SingleEpisodeSearchCriteria>()))
-                .Callback<SingleEpisodeSearchCriteria>(s => result.Add(s))
+            _mockIndexer.Setup(v => v.Fetch(It.IsAny<SingleEpisodeSearchCriteria>(), It.IsAny<CancellationToken>()))
+                .Callback<SingleEpisodeSearchCriteria, CancellationToken>((s, _) => result.Add(s))
                 .ReturnsAsync(new List<Parser.Model.ReleaseInfo>());
 
-            _mockIndexer.Setup(v => v.Fetch(It.IsAny<SeasonSearchCriteria>()))
-                .Callback<SeasonSearchCriteria>(s => result.Add(s))
+            _mockIndexer.Setup(v => v.Fetch(It.IsAny<SeasonSearchCriteria>(), It.IsAny<CancellationToken>()))
+                .Callback<SeasonSearchCriteria, CancellationToken>((s, _) => result.Add(s))
                 .ReturnsAsync(new List<Parser.Model.ReleaseInfo>());
 
-            _mockIndexer.Setup(v => v.Fetch(It.IsAny<DailyEpisodeSearchCriteria>()))
-                .Callback<DailyEpisodeSearchCriteria>(s => result.Add(s))
+            _mockIndexer.Setup(v => v.Fetch(It.IsAny<DailyEpisodeSearchCriteria>(), It.IsAny<CancellationToken>()))
+                .Callback<DailyEpisodeSearchCriteria, CancellationToken>((s, _) => result.Add(s))
                 .ReturnsAsync(new List<Parser.Model.ReleaseInfo>());
 
-            _mockIndexer.Setup(v => v.Fetch(It.IsAny<DailySeasonSearchCriteria>()))
-                .Callback<DailySeasonSearchCriteria>(s => result.Add(s))
+            _mockIndexer.Setup(v => v.Fetch(It.IsAny<DailySeasonSearchCriteria>(), It.IsAny<CancellationToken>()))
+                .Callback<DailySeasonSearchCriteria, CancellationToken>((s, _) => result.Add(s))
                 .ReturnsAsync(new List<Parser.Model.ReleaseInfo>());
 
-            _mockIndexer.Setup(v => v.Fetch(It.IsAny<AnimeEpisodeSearchCriteria>()))
-                .Callback<AnimeEpisodeSearchCriteria>(s => result.Add(s))
+            _mockIndexer.Setup(v => v.Fetch(It.IsAny<AnimeEpisodeSearchCriteria>(), It.IsAny<CancellationToken>()))
+                .Callback<AnimeEpisodeSearchCriteria, CancellationToken>((s, _) => result.Add(s))
                 .ReturnsAsync(new List<Parser.Model.ReleaseInfo>());
 
-            _mockIndexer.Setup(v => v.Fetch(It.IsAny<AnimeSeasonSearchCriteria>()))
-                .Callback<AnimeSeasonSearchCriteria>(s => result.Add(s))
+            _mockIndexer.Setup(v => v.Fetch(It.IsAny<AnimeSeasonSearchCriteria>(), It.IsAny<CancellationToken>()))
+                .Callback<AnimeSeasonSearchCriteria, CancellationToken>((s, _) => result.Add(s))
                 .ReturnsAsync(new List<Parser.Model.ReleaseInfo>());
 
-            _mockIndexer.Setup(v => v.Fetch(It.IsAny<SpecialEpisodeSearchCriteria>()))
-                .Callback<SpecialEpisodeSearchCriteria>(s => result.Add(s))
+            _mockIndexer.Setup(v => v.Fetch(It.IsAny<SpecialEpisodeSearchCriteria>(), It.IsAny<CancellationToken>()))
+                .Callback<SpecialEpisodeSearchCriteria, CancellationToken>((s, _) => result.Add(s))
                 .ReturnsAsync(new List<Parser.Model.ReleaseInfo>());
 
             return result;

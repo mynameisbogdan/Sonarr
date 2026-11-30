@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
@@ -41,84 +42,84 @@ namespace NzbDrone.Core.Indexers
             _httpClient = httpClient;
         }
 
-        public override Task<IList<ReleaseInfo>> FetchRecent()
+        public override Task<IList<ReleaseInfo>> FetchRecent(CancellationToken cancellationToken = default)
         {
             if (!SupportsRss)
             {
                 return Task.FromResult<IList<ReleaseInfo>>(Array.Empty<ReleaseInfo>());
             }
 
-            return FetchReleases(g => g.GetRecentRequests(), true);
+            return FetchReleases(g => g.GetRecentRequests(), true, cancellationToken);
         }
 
-        public override Task<IList<ReleaseInfo>> Fetch(SingleEpisodeSearchCriteria searchCriteria)
+        public override Task<IList<ReleaseInfo>> Fetch(SingleEpisodeSearchCriteria searchCriteria, CancellationToken cancellationToken = default)
         {
             if (!SupportsSearch)
             {
                 return Task.FromResult<IList<ReleaseInfo>>(Array.Empty<ReleaseInfo>());
             }
 
-            return FetchReleases(g => g.GetSearchRequests(searchCriteria));
+            return FetchReleases(g => g.GetSearchRequests(searchCriteria), cancellationToken: cancellationToken);
         }
 
-        public override Task<IList<ReleaseInfo>> Fetch(SeasonSearchCriteria searchCriteria)
+        public override Task<IList<ReleaseInfo>> Fetch(SeasonSearchCriteria searchCriteria, CancellationToken cancellationToken = default)
         {
             if (!SupportsSearch)
             {
                 return Task.FromResult<IList<ReleaseInfo>>(Array.Empty<ReleaseInfo>());
             }
 
-            return FetchReleases(g => g.GetSearchRequests(searchCriteria));
+            return FetchReleases(g => g.GetSearchRequests(searchCriteria), cancellationToken: cancellationToken);
         }
 
-        public override Task<IList<ReleaseInfo>> Fetch(DailyEpisodeSearchCriteria searchCriteria)
+        public override Task<IList<ReleaseInfo>> Fetch(DailyEpisodeSearchCriteria searchCriteria, CancellationToken cancellationToken = default)
         {
             if (!SupportsSearch)
             {
                 return Task.FromResult<IList<ReleaseInfo>>(Array.Empty<ReleaseInfo>());
             }
 
-            return FetchReleases(g => g.GetSearchRequests(searchCriteria));
+            return FetchReleases(g => g.GetSearchRequests(searchCriteria), cancellationToken: cancellationToken);
         }
 
-        public override Task<IList<ReleaseInfo>> Fetch(DailySeasonSearchCriteria searchCriteria)
+        public override Task<IList<ReleaseInfo>> Fetch(DailySeasonSearchCriteria searchCriteria, CancellationToken cancellationToken = default)
         {
             if (!SupportsSearch)
             {
                 return Task.FromResult<IList<ReleaseInfo>>(Array.Empty<ReleaseInfo>());
             }
 
-            return FetchReleases(g => g.GetSearchRequests(searchCriteria));
+            return FetchReleases(g => g.GetSearchRequests(searchCriteria), cancellationToken: cancellationToken);
         }
 
-        public override Task<IList<ReleaseInfo>> Fetch(AnimeEpisodeSearchCriteria searchCriteria)
+        public override Task<IList<ReleaseInfo>> Fetch(AnimeEpisodeSearchCriteria searchCriteria, CancellationToken cancellationToken = default)
         {
             if (!SupportsSearch)
             {
                 return Task.FromResult<IList<ReleaseInfo>>(Array.Empty<ReleaseInfo>());
             }
 
-            return FetchReleases(g => g.GetSearchRequests(searchCriteria));
+            return FetchReleases(g => g.GetSearchRequests(searchCriteria), cancellationToken: cancellationToken);
         }
 
-        public override Task<IList<ReleaseInfo>> Fetch(AnimeSeasonSearchCriteria searchCriteria)
+        public override Task<IList<ReleaseInfo>> Fetch(AnimeSeasonSearchCriteria searchCriteria, CancellationToken cancellationToken = default)
         {
             if (!SupportsSearch)
             {
                 return Task.FromResult<IList<ReleaseInfo>>(Array.Empty<ReleaseInfo>());
             }
 
-            return FetchReleases(g => g.GetSearchRequests(searchCriteria));
+            return FetchReleases(g => g.GetSearchRequests(searchCriteria), cancellationToken: cancellationToken);
         }
 
-        public override Task<IList<ReleaseInfo>> Fetch(SpecialEpisodeSearchCriteria searchCriteria)
+        public override Task<IList<ReleaseInfo>> Fetch(SpecialEpisodeSearchCriteria searchCriteria, CancellationToken cancellationToken = default)
         {
             if (!SupportsSearch)
             {
                 return Task.FromResult<IList<ReleaseInfo>>(Array.Empty<ReleaseInfo>());
             }
 
-            return FetchReleases(g => g.GetSearchRequests(searchCriteria));
+            return FetchReleases(g => g.GetSearchRequests(searchCriteria), cancellationToken: cancellationToken);
         }
 
         public override HttpRequest GetDownloadRequest(string link)
@@ -126,7 +127,7 @@ namespace NzbDrone.Core.Indexers
             return new HttpRequest(link);
         }
 
-        protected virtual async Task<IList<ReleaseInfo>> FetchReleases(Func<IIndexerRequestGenerator, IndexerPageableRequestChain> pageableRequestChainSelector, bool isRecent = false)
+        protected virtual async Task<IList<ReleaseInfo>> FetchReleases(Func<IIndexerRequestGenerator, IndexerPageableRequestChain> pageableRequestChainSelector, bool isRecent = false, CancellationToken cancellationToken = default)
         {
             var releases = new List<ReleaseInfo>();
             var url = string.Empty;
@@ -158,7 +159,7 @@ namespace NzbDrone.Core.Indexers
                         {
                             url = request.Url.FullUri;
 
-                            var page = await FetchPage(request, parser);
+                            var page = await FetchPage(request, parser, cancellationToken);
 
                             pagedReleases.AddRange(page);
 
@@ -220,6 +221,11 @@ namespace NzbDrone.Core.Indexers
                 }
 
                 _indexerStatusService.RecordSuccess(Definition.Id);
+            }
+            catch (WebException webException) when (webException.Status == WebExceptionStatus.Timeout)
+            {
+                _indexerStatusService.RecordFailure(Definition.Id);
+                _logger.Warn("{0} server has timed out. {1} {2}", this, url, webException.Message);
             }
             catch (WebException webException)
             {
@@ -286,15 +292,20 @@ namespace NzbDrone.Core.Indexers
                     _logger.Error(ex, "CAPTCHA token required for {0}, check indexer settings.", this);
                 }
             }
-            catch (TaskCanceledException ex)
-            {
-                _indexerStatusService.RecordFailure(Definition.Id);
-                _logger.Warn(ex, "Unable to connect to indexer, possibly due to a timeout. {0}", url);
-            }
             catch (IndexerException ex)
             {
                 _indexerStatusService.RecordFailure(Definition.Id);
                 _logger.Warn(ex, "{0}", url);
+            }
+            catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+            {
+                _logger.Warn(ex, "Indexer request was canceled by the caller. {0}", url);
+                throw;
+            }
+            catch (TaskCanceledException ex)
+            {
+                _indexerStatusService.RecordFailure(Definition.Id);
+                _logger.Warn(ex, "Unable to connect to indexer, possibly due to a timeout. {0}", url);
             }
             catch (Exception ex)
             {
@@ -330,9 +341,9 @@ namespace NzbDrone.Core.Indexers
             return PageSize != 0 && page.Count >= PageSize;
         }
 
-        protected virtual async Task<IList<ReleaseInfo>> FetchPage(IndexerRequest request, IParseIndexerResponse parser)
+        protected virtual async Task<IList<ReleaseInfo>> FetchPage(IndexerRequest request, IParseIndexerResponse parser, CancellationToken cancellationToken = default)
         {
-            var response = await FetchIndexerResponse(request);
+            var response = await FetchIndexerResponse(request, cancellationToken);
 
             try
             {
@@ -346,7 +357,7 @@ namespace NzbDrone.Core.Indexers
             }
         }
 
-        protected virtual async Task<IndexerResponse> FetchIndexerResponse(IndexerRequest request)
+        protected virtual async Task<IndexerResponse> FetchIndexerResponse(IndexerRequest request, CancellationToken cancellationToken = default)
         {
             _logger.Debug("Downloading Feed " + request.HttpRequest.ToString(false));
 
@@ -357,17 +368,17 @@ namespace NzbDrone.Core.Indexers
 
             request.HttpRequest.RateLimitKey = Definition.Id.ToString();
 
-            var response = await _httpClient.ExecuteAsync(request.HttpRequest);
+            var response = await _httpClient.ExecuteAsync(request.HttpRequest, cancellationToken);
 
             return new IndexerResponse(request, response);
         }
 
-        protected override async Task Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
-            failures.AddIfNotNull(await TestConnection());
+            failures.AddIfNotNull(await TestConnection(cancellationToken));
         }
 
-        protected virtual async Task<ValidationFailure> TestConnection()
+        protected virtual async Task<ValidationFailure> TestConnection(CancellationToken cancellationToken = default)
         {
             try
             {
@@ -380,7 +391,7 @@ namespace NzbDrone.Core.Indexers
                     return new ValidationFailure(string.Empty, _localizationService.GetLocalizedString("IndexerValidationNoRssFeedQueryAvailable"));
                 }
 
-                var releases = await FetchPage(firstRequest, parser);
+                var releases = await FetchPage(firstRequest, parser, cancellationToken);
 
                 if (releases.Empty())
                 {
@@ -389,13 +400,13 @@ namespace NzbDrone.Core.Indexers
             }
             catch (ApiKeyException ex)
             {
-                _logger.Warn("Indexer returned result for RSS URL, API Key appears to be invalid: " + ex.Message);
+                _logger.Warn(ex, "Indexer returned result for RSS URL, API Key appears to be invalid: " + ex.Message);
 
                 return new ValidationFailure("ApiKey", _localizationService.GetLocalizedString("IndexerValidationInvalidApiKey"));
             }
             catch (RequestLimitReachedException ex)
             {
-                _logger.Warn("Request limit reached: " + ex.Message);
+                _logger.Warn(ex, "Request limit reached: " + ex.Message);
 
                 return new ValidationFailure(string.Empty, _localizationService.GetLocalizedString("IndexerValidationRequestLimitReached", new Dictionary<string, object> { { "exceptionMessage", ex.Message } }));
             }
@@ -458,7 +469,7 @@ namespace NzbDrone.Core.Indexers
             }
             catch (WebException webException)
             {
-                _logger.Warn("Unable to connect to indexer.");
+                _logger.Warn(webException, "Unable to connect to indexer.");
 
                 if (webException.Status is WebExceptionStatus.NameResolutionFailure or WebExceptionStatus.ConnectFailure)
                 {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Core.Parser.Model;
@@ -8,7 +9,7 @@ namespace NzbDrone.Core.Indexers
 {
     public interface IFetchAndParseRss
     {
-        Task<List<ReleaseInfo>> Fetch();
+        Task<List<ReleaseInfo>> Fetch(CancellationToken cancellationToken = default);
     }
 
     public class FetchAndParseRssService : IFetchAndParseRss
@@ -22,7 +23,7 @@ namespace NzbDrone.Core.Indexers
             _logger = logger;
         }
 
-        public async Task<List<ReleaseInfo>> Fetch()
+        public async Task<List<ReleaseInfo>> Fetch(CancellationToken cancellationToken = default)
         {
             var indexers = _indexerFactory.RssEnabled();
 
@@ -35,7 +36,7 @@ namespace NzbDrone.Core.Indexers
 
             _logger.Debug("Available indexers {0}", indexers.Count);
 
-            var tasks = indexers.Select(FetchIndexer);
+            var tasks = indexers.Select(indexer => FetchIndexer(indexer, cancellationToken));
 
             var batch = await Task.WhenAll(tasks);
 
@@ -46,11 +47,11 @@ namespace NzbDrone.Core.Indexers
             return result;
         }
 
-        private async Task<IList<ReleaseInfo>> FetchIndexer(IIndexer indexer)
+        private async Task<IList<ReleaseInfo>> FetchIndexer(IIndexer indexer, CancellationToken cancellationToken = default)
         {
             try
             {
-                return await indexer.FetchRecent();
+                return await indexer.FetchRecent(cancellationToken);
             }
             catch (Exception ex)
             {

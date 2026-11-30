@@ -85,7 +85,7 @@ public class ReleaseController : RestController<ReleaseResource>
 
     [HttpPost]
     [Consumes("application/json")]
-    public async Task<Results<Ok<ReleaseGrabResource>, NotFound>> DownloadRelease([FromBody] ReleaseGrabResource release)
+    public async Task<Results<Ok<ReleaseGrabResource>, NotFound>> DownloadRelease([FromBody] ReleaseGrabResource release, CancellationToken cancellationToken = default)
     {
         var remoteEpisode = _remoteEpisodeCache.Find(GetCacheKey(release));
 
@@ -176,7 +176,7 @@ public class ReleaseController : RestController<ReleaseResource>
                 throw new NzbDroneClientException(HttpStatusCode.NotFound, "Unable to parse episodes in the release, will need to be manually provided");
             }
 
-            await _downloadService.DownloadReport(remoteEpisode, release.Override?.DownloadClientId);
+            await _downloadService.DownloadReport(remoteEpisode, release.Override?.DownloadClientId, cancellationToken);
         }
         catch (ReleaseDownloadException ex)
         {
@@ -189,16 +189,16 @@ public class ReleaseController : RestController<ReleaseResource>
 
     [HttpGet]
     [Produces("application/json")]
-    public async Task<Results<Ok<List<ReleaseResource>>, BadRequest>> GetReleases(int? seriesId, int? episodeId, int? seasonNumber)
+    public async Task<Results<Ok<List<ReleaseResource>>, BadRequest>> GetReleases(int? seriesId, int? episodeId, int? seasonNumber, CancellationToken cancellationToken = default)
     {
         if (episodeId.HasValue)
         {
-            return TypedResults.Ok(await GetEpisodeReleases(episodeId.Value));
+            return TypedResults.Ok(await GetEpisodeReleases(episodeId.Value, cancellationToken));
         }
 
         if (seriesId.HasValue && seasonNumber.HasValue)
         {
-            return TypedResults.Ok(await GetSeasonReleases(seriesId.Value, seasonNumber.Value));
+            return TypedResults.Ok(await GetSeasonReleases(seriesId.Value, seasonNumber.Value, cancellationToken));
         }
 
         if (seriesId.HasValue || seasonNumber.HasValue)
@@ -206,14 +206,14 @@ public class ReleaseController : RestController<ReleaseResource>
             throw new NzbDroneClientException(HttpStatusCode.BadRequest, "seriesId and seasonNumber must be provided together");
         }
 
-        return TypedResults.Ok(await GetRss());
+        return TypedResults.Ok(await GetRss(cancellationToken));
     }
 
-    private async Task<List<ReleaseResource>> GetEpisodeReleases(int episodeId)
+    private async Task<List<ReleaseResource>> GetEpisodeReleases(int episodeId, CancellationToken cancellationToken = default)
     {
         try
         {
-            var decisions = await _releaseSearchService.EpisodeSearch(episodeId, true, true);
+            var decisions = await _releaseSearchService.EpisodeSearch(episodeId, true, true, cancellationToken);
             var prioritizedDecisions = _prioritizeDownloadDecision.PrioritizeDecisions(decisions);
             var history = _historyService.FindByEpisodeId(episodeId);
 
@@ -230,11 +230,11 @@ public class ReleaseController : RestController<ReleaseResource>
         }
     }
 
-    private async Task<List<ReleaseResource>> GetSeasonReleases(int seriesId, int seasonNumber)
+    private async Task<List<ReleaseResource>> GetSeasonReleases(int seriesId, int seasonNumber, CancellationToken cancellationToken = default)
     {
         try
         {
-            var decisions = await _releaseSearchService.SeasonSearch(seriesId, seasonNumber, false, false, true, true);
+            var decisions = await _releaseSearchService.SeasonSearch(seriesId, seasonNumber, false, false, true, true, cancellationToken);
             var prioritizedDecisions = _prioritizeDownloadDecision.PrioritizeDecisions(decisions);
             var history = _historyService.GetBySeason(seriesId, seasonNumber, null);
 
@@ -251,9 +251,9 @@ public class ReleaseController : RestController<ReleaseResource>
         }
     }
 
-    private async Task<List<ReleaseResource>> GetRss()
+    private async Task<List<ReleaseResource>> GetRss(CancellationToken cancellationToken = default)
     {
-        var reports = await _rssFetcherAndParser.Fetch();
+        var reports = await _rssFetcherAndParser.Fetch(cancellationToken);
         var decisions = _downloadDecisionMaker.GetRssDecision(reports);
         var prioritizedDecisions = _prioritizeDownloadDecision.PrioritizeDecisions(decisions);
 

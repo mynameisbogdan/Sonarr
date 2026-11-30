@@ -58,17 +58,19 @@ namespace NzbDrone.Common.Http.Dispatchers
                 requestMessage.Headers.Add("Cookie", cookieHeader);
             }
 
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            using var timeoutCts = new CancellationTokenSource();
 
             if (request.RequestTimeout != TimeSpan.Zero)
             {
-                cts.CancelAfter(request.RequestTimeout);
+                timeoutCts.CancelAfter(request.RequestTimeout);
             }
             else
             {
                 // The default for System.Net.Http.HttpClient
-                cts.CancelAfter(TimeSpan.FromSeconds(100));
+                timeoutCts.CancelAfter(TimeSpan.FromSeconds(100));
             }
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
             if (request.Credentials != null)
             {
@@ -130,7 +132,7 @@ namespace NzbDrone.Common.Http.Dispatchers
 
                 return new HttpResponse(request, new HttpHeader(headers), data, responseMessage.StatusCode, responseMessage.Version);
             }
-            catch (OperationCanceledException ex) when (cts.IsCancellationRequested)
+            catch (OperationCanceledException ex) when (timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
                 throw new WebException("Http request timed out", ex, WebExceptionStatus.Timeout, null);
             }

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
@@ -96,7 +97,7 @@ namespace NzbDrone.Core.Download
 
         public abstract DownloadProtocol Protocol { get; }
 
-        public abstract Task<string> Download(RemoteEpisode remoteEpisode, IIndexer indexer);
+        public abstract Task<string> Download(RemoteEpisode remoteEpisode, IIndexer indexer, CancellationToken cancellationToken = default);
         public abstract IEnumerable<DownloadClientItem> GetItems();
 
         public virtual IEnumerable<DownloadClientFile> GetFiles(DownloadClientItem item)
