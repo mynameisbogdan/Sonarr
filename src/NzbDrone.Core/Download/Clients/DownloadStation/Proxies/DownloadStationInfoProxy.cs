@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Http;
@@ -7,7 +9,7 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
 {
     public interface IDownloadStationInfoProxy : IDiskStationProxy
     {
-        Dictionary<string, object> GetConfig(DownloadStationSettings settings);
+        Task<Dictionary<string, object>> GetConfig(DownloadStationSettings settings, CancellationToken cancellationToken = default);
     }
 
     public class DownloadStationInfoProxy : DiskStationProxyBase, IDownloadStationInfoProxy
@@ -17,11 +19,11 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
         {
         }
 
-        public Dictionary<string, object> GetConfig(DownloadStationSettings settings)
+        public async Task<Dictionary<string, object>> GetConfig(DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            var requestBuilder = BuildRequest(settings, "getConfig", 1);
+            var requestBuilder = await BuildRequest(settings, "getConfig", 1, cancellationToken: cancellationToken);
 
-            var response = ProcessRequest<Dictionary<string, object>>(requestBuilder, "get config", settings);
+            var response = await ProcessRequest<Dictionary<string, object>>(requestBuilder, "get config", settings, cancellationToken);
 
             return response.Data;
         }

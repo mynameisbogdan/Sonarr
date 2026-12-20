@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Extensions;
@@ -25,7 +27,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             _authCookieCache = cacheManager.GetCache<Dictionary<string, string>>(GetType(), "authCookies");
         }
 
-        public bool IsApiSupported(QBittorrentSettings settings)
+        public async Task<bool> IsApiSupported(QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             // We can do the api test without having to authenticate since v3.2.0-v4.0.4 will return 404 on the request.
             var request = BuildRequest(settings).Resource("/api/v2/app/webapiVersion");
@@ -33,7 +35,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
 
             try
             {
-                var response = _httpClient.Execute(request.Build());
+                var response = await _httpClient.ExecuteAsync(request.Build(), cancellationToken);
 
                 // Version request will return 404 if it doesn't exist.
                 if (response.StatusCode == HttpStatusCode.NotFound)
@@ -69,32 +71,32 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             }
         }
 
-        public Version GetApiVersion(QBittorrentSettings settings)
+        public async Task<Version> GetApiVersion(QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/app/webapiVersion");
-            var response = Version.Parse(ProcessRequest(request, settings));
+            var response = Version.Parse(await ProcessRequest(request, settings, cancellationToken));
 
             return response;
         }
 
-        public string GetVersion(QBittorrentSettings settings)
+        public async Task<string> GetVersion(QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/app/version");
-            var response = ProcessRequest(request, settings).TrimStart('v');
+            var response = (await ProcessRequest(request, settings, cancellationToken)).TrimStart('v');
 
             // eg "4.2alpha"
             return response;
         }
 
-        public QBittorrentPreferences GetConfig(QBittorrentSettings settings)
+        public async Task<QBittorrentPreferences> GetConfig(QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/app/preferences");
-            var response = ProcessRequest<QBittorrentPreferences>(request, settings);
+            var response = await ProcessRequest<QBittorrentPreferences>(request, settings, cancellationToken);
 
             return response;
         }
 
-        public List<QBittorrentTorrent> GetTorrents(QBittorrentSettings settings)
+        public async Task<List<QBittorrentTorrent>> GetTorrents(QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/torrents/info");
             if (settings.TvCategory.IsNotNullOrWhiteSpace())
@@ -102,12 +104,12 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 request.AddQueryParam("category", settings.TvCategory);
             }
 
-            var response = ProcessRequest<List<QBittorrentTorrent>>(request, settings);
+            var response = await ProcessRequest<List<QBittorrentTorrent>>(request, settings, cancellationToken);
 
             return response;
         }
 
-        public bool IsTorrentLoaded(string hash, QBittorrentSettings settings)
+        public async Task<bool> IsTorrentLoaded(string hash, QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/torrents/properties")
                                                 .AddQueryParam("hash", hash);
@@ -115,7 +117,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
 
             try
             {
-                ProcessRequest(request, settings);
+                await ProcessRequest(request, settings, cancellationToken);
 
                 return true;
             }
@@ -125,38 +127,38 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             }
         }
 
-        public QBittorrentTorrentProperties GetTorrentProperties(string hash, QBittorrentSettings settings)
+        public async Task<QBittorrentTorrentProperties> GetTorrentProperties(string hash, QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/torrents/properties")
                                                 .AddQueryParam("hash", hash);
-            var response = ProcessRequest<QBittorrentTorrentProperties>(request, settings);
+            var response = await ProcessRequest<QBittorrentTorrentProperties>(request, settings, cancellationToken);
 
             return response;
         }
 
-        public List<QBittorrentTorrentFile> GetTorrentFiles(string hash, QBittorrentSettings settings)
+        public async Task<List<QBittorrentTorrentFile>> GetTorrentFiles(string hash, QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/torrents/files")
                                                 .AddQueryParam("hash", hash);
-            var response = ProcessRequest<List<QBittorrentTorrentFile>>(request, settings);
+            var response = await ProcessRequest<List<QBittorrentTorrentFile>>(request, settings, cancellationToken);
 
             return response;
         }
 
-        public void AddTorrentFromUrl(string torrentUrl, TorrentSeedConfiguration seedConfiguration, QBittorrentSettings settings)
+        public async Task AddTorrentFromUrl(string torrentUrl, TorrentSeedConfiguration seedConfiguration, QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/torrents/add")
                                                 .Post()
                                                 .AddFormParameter("urls", torrentUrl);
 
-            AddTorrentDownloadFormParameters(request, settings);
+            await AddTorrentDownloadFormParameters(request, settings, cancellationToken);
 
             if (seedConfiguration != null)
             {
-                AddTorrentSeedingFormParameters(request, seedConfiguration, settings);
+                await AddTorrentSeedingFormParameters(request, seedConfiguration, settings, cancellationToken: cancellationToken);
             }
 
-            var result = ProcessRequest(request, settings);
+            var result = await ProcessRequest(request, settings, cancellationToken);
 
             // Note: Older qbit versions returned nothing, so we can't do != "Ok." here.
             if (result == "Fails.")
@@ -165,20 +167,20 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             }
         }
 
-        public void AddTorrentFromFile(string fileName, byte[] fileContent, TorrentSeedConfiguration seedConfiguration, QBittorrentSettings settings)
+        public async Task AddTorrentFromFile(string fileName, byte[] fileContent, TorrentSeedConfiguration seedConfiguration, QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/torrents/add")
                                                 .Post()
                                                 .AddFormUpload("torrents", fileName, fileContent);
 
-            AddTorrentDownloadFormParameters(request, settings);
+            await AddTorrentDownloadFormParameters(request, settings, cancellationToken);
 
             if (seedConfiguration != null)
             {
-                AddTorrentSeedingFormParameters(request, seedConfiguration, settings);
+                await AddTorrentSeedingFormParameters(request, seedConfiguration, settings, cancellationToken: cancellationToken);
             }
 
-            var result = ProcessRequest(request, settings);
+            var result = await ProcessRequest(request, settings, cancellationToken);
 
             // Note: Current qbit versions return nothing, so we can't do != "Ok." here.
             if (result == "Fails.")
@@ -187,7 +189,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             }
         }
 
-        public void RemoveTorrent(string hash, bool removeData, QBittorrentSettings settings)
+        public async Task RemoveTorrent(string hash, bool removeData, QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/torrents/delete")
                                                 .Post()
@@ -198,33 +200,33 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 request.AddFormParameter("deleteFiles", "true");
             }
 
-            ProcessRequest(request, settings);
+            await ProcessRequest(request, settings, cancellationToken);
         }
 
-        public void SetTorrentLabel(string hash, string label, QBittorrentSettings settings)
+        public async Task SetTorrentLabel(string hash, string label, QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/torrents/setCategory")
                                                 .Post()
                                                 .AddFormParameter("hashes", hash)
                                                 .AddFormParameter("category", label);
-            ProcessRequest(request, settings);
+            await ProcessRequest(request, settings, cancellationToken);
         }
 
-        public void AddLabel(string label, QBittorrentSettings settings)
+        public async Task AddLabel(string label, QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/torrents/createCategory")
                                                 .Post()
                                                 .AddFormParameter("category", label);
-            ProcessRequest(request, settings);
+            await ProcessRequest(request, settings, cancellationToken);
         }
 
-        public Dictionary<string, QBittorrentLabel> GetLabels(QBittorrentSettings settings)
+        public async Task<Dictionary<string, QBittorrentLabel>> GetLabels(QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/torrents/categories");
-            return Json.Deserialize<Dictionary<string, QBittorrentLabel>>(ProcessRequest(request, settings));
+            return Json.Deserialize<Dictionary<string, QBittorrentLabel>>(await ProcessRequest(request, settings, cancellationToken));
         }
 
-        private void AddTorrentSeedingFormParameters(HttpRequestBuilder request, TorrentSeedConfiguration seedConfiguration, QBittorrentSettings settings, bool always = false)
+        private async Task AddTorrentSeedingFormParameters(HttpRequestBuilder request, TorrentSeedConfiguration seedConfiguration, QBittorrentSettings settings, bool always = false, CancellationToken cancellationToken = default)
         {
             var ratioLimit = seedConfiguration.Ratio ?? -2;
             var seedingTimeLimit = seedConfiguration.SeedTime.HasValue ? (long)seedConfiguration.SeedTime.Value.TotalMinutes : -2;
@@ -236,7 +238,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
 
             if (seedingTimeLimit != -2 || always)
             {
-                request.AddFormParameter(GetSeedingTimeLimitParameterName(settings), seedingTimeLimit);
+                request.AddFormParameter(await GetSeedingTimeLimitParameterName(settings, cancellationToken), seedingTimeLimit);
             }
 
             if (seedConfiguration.DownloadSpeedLimit is > 0)
@@ -250,7 +252,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             }
         }
 
-        private string GetSeedingTimeLimitParameterName(QBittorrentSettings settings)
+        private async Task<string> GetSeedingTimeLimitParameterName(QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             if ((QBittorrentSeedTimeType)settings.SeedTimeType == QBittorrentSeedTimeType.Total)
             {
@@ -258,7 +260,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             }
 
             // inactiveSeedingTimeLimit was added in api v2.9.2 (qBittorrent 4.6.0)
-            if (GetApiVersion(settings) >= new Version(2, 9, 2))
+            if (await GetApiVersion(settings, cancellationToken) >= new Version(2, 9, 2))
             {
                 return "inactiveSeedingTimeLimit";
             }
@@ -268,7 +270,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             return "seedingTimeLimit";
         }
 
-        private void AddTorrentDownloadFormParameters(HttpRequestBuilder request, QBittorrentSettings settings)
+        private async Task AddTorrentDownloadFormParameters(HttpRequestBuilder request, QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             if (settings.TvCategory.IsNotNullOrWhiteSpace())
             {
@@ -278,7 +280,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             // Avoid extraneous API version check if initial state is ForceStart
             if ((QBittorrentState)settings.InitialState is QBittorrentState.Start or QBittorrentState.Stop)
             {
-                var stoppedParameterName = GetApiVersion(settings) >= new Version(2, 11, 0) ? "stopped" : "paused";
+                var stoppedParameterName = await GetApiVersion(settings, cancellationToken) >= new Version(2, 11, 0) ? "stopped" : "paused";
 
                 // Note: ForceStart is handled by separate api call
                 if ((QBittorrentState)settings.InitialState == QBittorrentState.Start)
@@ -311,17 +313,17 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             }
         }
 
-        public void SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, QBittorrentSettings settings)
+        public async Task SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/torrents/setShareLimits")
                                                 .Post()
                                                 .AddFormParameter("hashes", hash);
 
-            AddTorrentSeedingFormParameters(request, seedConfiguration, settings, true);
+            await AddTorrentSeedingFormParameters(request, seedConfiguration, settings, true, cancellationToken);
 
             try
             {
-                ProcessRequest(request, settings);
+                await ProcessRequest(request, settings, cancellationToken);
             }
             catch (DownloadClientException ex)
             {
@@ -335,7 +337,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             }
         }
 
-        public void MoveTorrentToTopInQueue(string hash, QBittorrentSettings settings)
+        public async Task MoveTorrentToTopInQueue(string hash, QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/torrents/topPrio")
                                                 .Post()
@@ -343,7 +345,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
 
             try
             {
-                ProcessRequest(request, settings);
+                await ProcessRequest(request, settings, cancellationToken);
             }
             catch (DownloadClientException ex)
             {
@@ -357,22 +359,22 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             }
         }
 
-        public void SetForceStart(string hash, bool enabled, QBittorrentSettings settings)
+        public async Task SetForceStart(string hash, bool enabled, QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/torrents/setForceStart")
                                                 .Post()
                                                 .AddFormParameter("hashes", hash)
                                                 .AddFormParameter("value", enabled ? "true" : "false");
-            ProcessRequest(request, settings);
+            await ProcessRequest(request, settings, cancellationToken);
         }
 
-        public void AddTags(string hash, IEnumerable<string> tags, QBittorrentSettings settings)
+        public async Task AddTags(string hash, IEnumerable<string> tags, QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("/api/v2/torrents/addTags")
                 .Post()
                 .AddFormParameter("hashes", hash)
                 .AddFormParameter("tags", string.Join(",", tags));
-            ProcessRequest(request, settings);
+            await ProcessRequest(request, settings, cancellationToken);
         }
 
         private static HttpRequestBuilder BuildRequest(QBittorrentSettings settings)
@@ -395,15 +397,15 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             return requestBuilder;
         }
 
-        private TResult ProcessRequest<TResult>(HttpRequestBuilder requestBuilder, QBittorrentSettings settings)
+        private async Task<TResult> ProcessRequest<TResult>(HttpRequestBuilder requestBuilder, QBittorrentSettings settings, CancellationToken cancellationToken = default)
             where TResult : new()
         {
-            var responseContent = ProcessRequest(requestBuilder, settings);
+            var responseContent = await ProcessRequest(requestBuilder, settings, cancellationToken);
 
             return Json.Deserialize<TResult>(responseContent);
         }
 
-        private string ProcessRequest(HttpRequestBuilder requestBuilder, QBittorrentSettings settings)
+        private async Task<string> ProcessRequest(HttpRequestBuilder requestBuilder, QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
             if (settings.ApiKey.IsNotNullOrWhiteSpace())
             {
@@ -412,7 +414,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
 
                 try
                 {
-                    return _httpClient.Execute(requestWithApiKey).Content;
+                    return (await _httpClient.ExecuteAsync(requestWithApiKey, cancellationToken)).Content;
                 }
                 catch (HttpException ex)
                 {
@@ -425,13 +427,13 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
 
                     throw new DownloadClientException("Failed to connect to qBittorrent, check your settings.", ex);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     throw new DownloadClientException("Failed to connect to qBittorrent, please check your settings.", ex);
                 }
             }
 
-            AuthenticateClient(requestBuilder, settings);
+            await AuthenticateClient(requestBuilder, settings, cancellationToken: cancellationToken);
 
             var request = requestBuilder.Build();
             request.LogResponseContent = true;
@@ -439,17 +441,17 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
 
             try
             {
-                var response = _httpClient.Execute(request);
+                var response = await _httpClient.ExecuteAsync(request, cancellationToken);
 
                 if (response.StatusCode == HttpStatusCode.Forbidden)
                 {
                     _logger.Debug("Authentication required, logging in.");
 
-                    AuthenticateClient(requestBuilder, settings, true);
+                    await AuthenticateClient(requestBuilder, settings, true, cancellationToken);
 
                     request = requestBuilder.Build();
 
-                    response = _httpClient.Execute(request);
+                    response = await _httpClient.ExecuteAsync(request, cancellationToken);
                 }
 
                 return response.Content;
@@ -458,13 +460,13 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             {
                 throw new DownloadClientException("Failed to connect to qBittorrent, check your settings.", ex);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 throw new DownloadClientException("Failed to connect to qBittorrent, please check your settings.", ex);
             }
         }
 
-        private void AuthenticateClient(HttpRequestBuilder requestBuilder, QBittorrentSettings settings, bool reauthenticate = false)
+        private async Task AuthenticateClient(HttpRequestBuilder requestBuilder, QBittorrentSettings settings, bool reauthenticate = false, CancellationToken cancellationToken = default)
         {
             if (settings.Username.IsNullOrWhiteSpace() || settings.Password.IsNullOrWhiteSpace())
             {
@@ -495,7 +497,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 HttpResponse response;
                 try
                 {
-                    response = _httpClient.Execute(authLoginRequest);
+                    response = await _httpClient.ExecuteAsync(authLoginRequest, cancellationToken);
                 }
                 catch (HttpException ex)
                 {

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
@@ -25,7 +26,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
         {
             Mocker.GetMock<IDSMInfoProxy>()
                   .Setup(d => d.GetSerialNumber(It.IsAny<DownloadStationSettings>()))
-                  .Returns("serial");
+                  .ReturnsAsync("serial");
         }
 
         private void GivenInvalidResponse()
@@ -36,11 +37,11 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
         }
 
         [Test]
-        public void should_return_hashedserialnumber()
+        public async Task should_return_hashedserialnumber()
         {
             GivenValidResponse();
 
-            var serial = Subject.GetSerialNumber(_settings);
+            var serial = await Subject.GetSerialNumber(_settings);
 
             // This hash should remain the same for 'serial', so don't update the test if you change HashConverter, fix the code instead.
             serial.Should().Be("50DE66B735D30738618568294742FCF1DFA52A47");
@@ -50,12 +51,12 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
         }
 
         [Test]
-        public void should_cache_serialnumber()
+        public async Task should_cache_serialnumber()
         {
             GivenValidResponse();
 
-            var serial1 = Subject.GetSerialNumber(_settings);
-            var serial2 = Subject.GetSerialNumber(_settings);
+            var serial1 = await Subject.GetSerialNumber(_settings);
+            var serial2 = await Subject.GetSerialNumber(_settings);
 
             serial2.Should().Be(serial1);
 
@@ -66,7 +67,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
         [Test]
         public void should_throw_if_serial_number_unavailable()
         {
-            Assert.Throws(Is.InstanceOf<Exception>(), () => Subject.GetSerialNumber(_settings));
+            Assert.ThrowsAsync(Is.InstanceOf<Exception>(), () => Subject.GetSerialNumber(_settings));
 
             ExceptionVerification.ExpectedWarns(1);
         }

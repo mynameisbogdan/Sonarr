@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Http;
@@ -12,7 +14,7 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
 {
     public interface IDiskStationProxy
     {
-        DiskStationApiInfo GetApiInfo(DownloadStationSettings settings);
+        Task<DiskStationApiInfo> GetApiInfo(DownloadStationSettings settings, CancellationToken cancellationToken = default);
     }
 
     public abstract class DiskStationProxyBase : IDiskStationProxy
@@ -59,18 +61,20 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
             return $"{settings.Username}@{settings.Host}:{settings.Port}";
         }
 
-        protected DiskStationResponse<T> ProcessRequest<T>(HttpRequestBuilder requestBuilder,
+        protected async Task<DiskStationResponse<T>> ProcessRequest<T>(HttpRequestBuilder requestBuilder,
                                                          string operation,
-                                                         DownloadStationSettings settings)
+                                                         DownloadStationSettings settings,
+                                                         CancellationToken cancellationToken = default)
             where T : new()
         {
-            return ProcessRequest<T>(requestBuilder, operation, _apiType, settings);
+            return await ProcessRequest<T>(requestBuilder, operation, _apiType, settings, cancellationToken);
         }
 
-        private DiskStationResponse<T> ProcessRequest<T>(HttpRequestBuilder requestBuilder,
+        private async Task<DiskStationResponse<T>> ProcessRequest<T>(HttpRequestBuilder requestBuilder,
                                                          string operation,
                                                          DiskStationApi api,
-                                                         DownloadStationSettings settings)
+                                                         DownloadStationSettings settings,
+                                                         CancellationToken cancellationToken = default)
             where T : new()
         {
             var request = requestBuilder.Build();
@@ -78,7 +82,7 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
 
             try
             {
-                response = _httpClient.Execute(request);
+                response = await _httpClient.ExecuteAsync(request, cancellationToken);
             }
             catch (HttpException ex)
             {
@@ -128,9 +132,9 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
             }
         }
 
-        private string AuthenticateClient(DownloadStationSettings settings)
+        private async Task<string> AuthenticateClient(DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            var authInfo = GetApiInfo(DiskStationApi.Auth, settings);
+            var authInfo = await GetApiInfo(DiskStationApi.Auth, settings, cancellationToken);
 
             var requestBuilder = BuildRequest(settings, authInfo, "login", authInfo.MaxVersion >= 7 ? 6 : 2);
             requestBuilder.AddQueryParam("account", settings.Username);
@@ -138,16 +142,16 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
             requestBuilder.AddQueryParam("format", "sid");
             requestBuilder.AddQueryParam("session", "DownloadStation");
 
-            var authResponse = ProcessRequest<DiskStationAuthResponse>(requestBuilder, "login", DiskStationApi.Auth, settings);
+            var authResponse = await ProcessRequest<DiskStationAuthResponse>(requestBuilder, "login", DiskStationApi.Auth, settings, cancellationToken);
 
             return authResponse.Data.SId;
         }
 
-        protected HttpRequestBuilder BuildRequest(DownloadStationSettings settings, string methodName, int apiVersion, HttpMethod httpVerb = null)
+        protected async Task<HttpRequestBuilder> BuildRequest(DownloadStationSettings settings, string methodName, int apiVersion, HttpMethod httpVerb = null, CancellationToken cancellationToken = default)
         {
             httpVerb ??= HttpMethod.Get;
 
-            var info = GetApiInfo(_apiType, settings);
+            var info = await GetApiInfo(_apiType, settings, cancellationToken);
 
             return BuildRequest(settings, info, methodName, apiVersion, httpVerb);
         }
@@ -174,11 +178,11 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
                 {
                     if (_apiType == DiskStationApi.DownloadStation2Task)
                     {
-                        requestBuilder.AddQueryParam("_sid", _sessionCache.Get(GenerateSessionCacheKey(settings), () => AuthenticateClient(settings), TimeSpan.FromHours(6)));
+                        requestBuilder.AddQueryParam("_sid", _sessionCache.GetAsync(GenerateSessionCacheKey(settings), token => AuthenticateClient(settings, token), TimeSpan.FromHours(6)));
                     }
                     else
                     {
-                        requestBuilder.AddFormParameter("_sid", _sessionCache.Get(GenerateSessionCacheKey(settings), () => AuthenticateClient(settings), TimeSpan.FromHours(6)));
+                        requestBuilder.AddFormParameter("_sid", _sessionCache.GetAsync(GenerateSessionCacheKey(settings), token => AuthenticateClient(settings, token), TimeSpan.FromHours(6)));
                     }
                 }
 
@@ -190,7 +194,7 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
             {
                 if (apiInfo.NeedsAuthentication)
                 {
-                    requestBuilder.AddQueryParam("_sid", _sessionCache.Get(GenerateSessionCacheKey(settings), () => AuthenticateClient(settings), TimeSpan.FromHours(6)));
+                    requestBuilder.AddQueryParam("_sid", _sessionCache.GetAsync(GenerateSessionCacheKey(settings), token => AuthenticateClient(settings, token), TimeSpan.FromHours(6)));
                 }
 
                 requestBuilder.AddQueryParam("api", apiInfo.Name);
@@ -206,7 +210,7 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
             return $"{settings.Host}:{settings.Port}->{api}";
         }
 
-        private void UpdateApiInfo(DownloadStationSettings settings)
+        private async Task UpdateApiInfo(DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
             var apis = new Dictionary<string, DiskStationApi>()
             {
@@ -217,7 +221,7 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
             var requestBuilder = BuildRequest(settings, _apiInfo, "query", _apiInfo.MinVersion);
             requestBuilder.AddQueryParam("query", string.Join(",", apis.Keys));
 
-            var infoResponse = ProcessRequest<DiskStationApiInfoResponse>(requestBuilder, "get api info", _apiInfo.Type, settings);
+            var infoResponse = await ProcessRequest<DiskStationApiInfoResponse>(requestBuilder, "get api info", _apiInfo.Type, settings, cancellationToken);
 
             foreach (var data in infoResponse.Data)
             {
@@ -232,7 +236,7 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
             }
         }
 
-        private DiskStationApiInfo GetApiInfo(DiskStationApi api, DownloadStationSettings settings)
+        private async Task<DiskStationApiInfo> GetApiInfo(DiskStationApi api, DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
             if (api == DiskStationApi.Info)
             {
@@ -244,7 +248,7 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
 
             if (info == null)
             {
-                UpdateApiInfo(settings);
+                await UpdateApiInfo(settings, cancellationToken);
                 info = _infoCache.Find(key);
 
                 if (info == null)
@@ -263,9 +267,9 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
             return info;
         }
 
-        public DiskStationApiInfo GetApiInfo(DownloadStationSettings settings)
+        public async Task<DiskStationApiInfo> GetApiInfo(DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            return GetApiInfo(_apiType, settings);
+            return await GetApiInfo(_apiType, settings, cancellationToken);
         }
     }
 }

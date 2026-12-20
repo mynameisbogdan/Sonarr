@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Extensions;
@@ -11,19 +13,19 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
 {
     public interface IUTorrentProxy
     {
-        int GetVersion(UTorrentSettings settings);
-        Dictionary<string, string> GetConfig(UTorrentSettings settings);
-        UTorrentResponse GetTorrents(string cacheID, UTorrentSettings settings);
+        Task<int> GetVersion(UTorrentSettings settings, CancellationToken cancellationToken = default);
+        Task<Dictionary<string, string>> GetConfig(UTorrentSettings settings, CancellationToken cancellationToken = default);
+        Task<UTorrentResponse> GetTorrents(string cacheID, UTorrentSettings settings, CancellationToken cancellationToken = default);
 
-        void AddTorrentFromUrl(string torrentUrl, UTorrentSettings settings);
-        void AddTorrentFromFile(string fileName, byte[] fileContent, UTorrentSettings settings);
-        void SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, UTorrentSettings settings);
+        Task AddTorrentFromUrl(string torrentUrl, UTorrentSettings settings, CancellationToken cancellationToken = default);
+        Task AddTorrentFromFile(string fileName, byte[] fileContent, UTorrentSettings settings, CancellationToken cancellationToken = default);
+        Task SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, UTorrentSettings settings, CancellationToken cancellationToken = default);
 
-        void RemoveTorrent(string hash, bool removeData, UTorrentSettings settings);
-        void SetTorrentLabel(string hash, string label, UTorrentSettings settings);
-        void RemoveTorrentLabel(string hash, string label, UTorrentSettings settings);
-        void MoveTorrentToTopInQueue(string hash, UTorrentSettings settings);
-        void SetState(string hash, UTorrentState state, UTorrentSettings settings);
+        Task RemoveTorrent(string hash, bool removeData, UTorrentSettings settings, CancellationToken cancellationToken = default);
+        Task SetTorrentLabel(string hash, string label, UTorrentSettings settings, CancellationToken cancellationToken = default);
+        Task RemoveTorrentLabel(string hash, string label, UTorrentSettings settings, CancellationToken cancellationToken = default);
+        Task MoveTorrentToTopInQueue(string hash, UTorrentSettings settings, CancellationToken cancellationToken = default);
+        Task SetState(string hash, UTorrentState state, UTorrentSettings settings, CancellationToken cancellationToken = default);
     }
 
     public class UTorrentProxy : IUTorrentProxy
@@ -43,22 +45,22 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
             _authTokenCache = cacheManager.GetCache<string>(GetType(), "authTokens");
         }
 
-        public int GetVersion(UTorrentSettings settings)
+        public async Task<int> GetVersion(UTorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings)
                 .AddQueryParam("action", "getsettings");
 
-            var result = ProcessRequest(requestBuilder, settings);
+            var result = await ProcessRequest(requestBuilder, settings, cancellationToken);
 
             return result.Build;
         }
 
-        public Dictionary<string, string> GetConfig(UTorrentSettings settings)
+        public async Task<Dictionary<string, string>> GetConfig(UTorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings)
                 .AddQueryParam("action", "getsettings");
 
-            var result = ProcessRequest(requestBuilder, settings);
+            var result = await ProcessRequest(requestBuilder, settings, cancellationToken);
 
             var configuration = new Dictionary<string, string>();
 
@@ -70,7 +72,7 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
             return configuration;
         }
 
-        public UTorrentResponse GetTorrents(string cacheId, UTorrentSettings settings)
+        public async Task<UTorrentResponse> GetTorrents(string cacheId, UTorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings)
                 .AddQueryParam("list", 1);
@@ -80,21 +82,21 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
                 requestBuilder.AddQueryParam("cid", cacheId);
             }
 
-            var result = ProcessRequest(requestBuilder, settings);
+            var result = await ProcessRequest(requestBuilder, settings, cancellationToken);
 
             return result;
         }
 
-        public void AddTorrentFromUrl(string torrentUrl, UTorrentSettings settings)
+        public async Task AddTorrentFromUrl(string torrentUrl, UTorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings)
                 .AddQueryParam("action", "add-url")
                 .AddQueryParam("s", torrentUrl);
 
-            ProcessRequest(requestBuilder, settings);
+            await ProcessRequest(requestBuilder, settings, cancellationToken);
         }
 
-        public void AddTorrentFromFile(string fileName, byte[] fileContent, UTorrentSettings settings)
+        public async Task AddTorrentFromFile(string fileName, byte[] fileContent, UTorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings)
                 .Post()
@@ -102,10 +104,10 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
                 .AddQueryParam("path", string.Empty)
                 .AddFormUpload("torrent_file", fileName, fileContent);
 
-            ProcessRequest(requestBuilder, settings);
+            await ProcessRequest(requestBuilder, settings, cancellationToken);
         }
 
-        public void SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, UTorrentSettings settings)
+        public async Task SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, UTorrentSettings settings, CancellationToken cancellationToken = default)
         {
             if (seedConfiguration == null)
             {
@@ -131,19 +133,19 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
                               .AddQueryParam("v", Convert.ToInt32(seedConfiguration.SeedTime.Value.TotalSeconds));
             }
 
-            ProcessRequest(requestBuilder, settings);
+            await ProcessRequest(requestBuilder, settings, cancellationToken);
         }
 
-        public void RemoveTorrent(string hash, bool removeData, UTorrentSettings settings)
+        public async Task RemoveTorrent(string hash, bool removeData, UTorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings)
                 .AddQueryParam("action", removeData ? "removedata" : "remove")
                 .AddQueryParam("hash", hash);
 
-            ProcessRequest(requestBuilder, settings);
+            await ProcessRequest(requestBuilder, settings, cancellationToken);
         }
 
-        public void SetTorrentLabel(string hash, string label, UTorrentSettings settings)
+        public async Task SetTorrentLabel(string hash, string label, UTorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings)
                 .AddQueryParam("action", "setprops")
@@ -152,10 +154,10 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
             requestBuilder.AddQueryParam("s", "label")
                           .AddQueryParam("v", label);
 
-            ProcessRequest(requestBuilder, settings);
+            await ProcessRequest(requestBuilder, settings, cancellationToken);
         }
 
-        public void RemoveTorrentLabel(string hash, string label, UTorrentSettings settings)
+        public async Task RemoveTorrentLabel(string hash, string label, UTorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings)
                 .AddQueryParam("action", "setprops")
@@ -166,25 +168,25 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
                           .AddQueryParam("s", "label")
                           .AddQueryParam("v", "");
 
-            ProcessRequest(requestBuilder, settings);
+            await ProcessRequest(requestBuilder, settings, cancellationToken);
         }
 
-        public void MoveTorrentToTopInQueue(string hash, UTorrentSettings settings)
+        public async Task MoveTorrentToTopInQueue(string hash, UTorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings)
                 .AddQueryParam("action", "queuetop")
                 .AddQueryParam("hash", hash);
 
-            ProcessRequest(requestBuilder, settings);
+            await ProcessRequest(requestBuilder, settings, cancellationToken);
         }
 
-        public void SetState(string hash, UTorrentState state, UTorrentSettings settings)
+        public async Task SetState(string hash, UTorrentState state, UTorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings)
                 .AddQueryParam("action", state.ToString().ToLowerInvariant())
                 .AddQueryParam("hash", hash);
 
-            ProcessRequest(requestBuilder, settings);
+            await ProcessRequest(requestBuilder, settings, cancellationToken);
         }
 
         private HttpRequestBuilder BuildRequest(UTorrentSettings settings)
@@ -201,16 +203,16 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
             return requestBuilder;
         }
 
-        public UTorrentResponse ProcessRequest(HttpRequestBuilder requestBuilder, UTorrentSettings settings)
+        public async Task<UTorrentResponse> ProcessRequest(HttpRequestBuilder requestBuilder, UTorrentSettings settings, CancellationToken cancellationToken = default)
         {
-            AuthenticateClient(requestBuilder, settings);
+            await AuthenticateClient(requestBuilder, settings, cancellationToken: cancellationToken);
 
             var request = requestBuilder.Build();
 
             HttpResponse response;
             try
             {
-                response = _httpClient.Execute(request);
+                response = await _httpClient.ExecuteAsync(request, cancellationToken);
             }
             catch (HttpException ex)
             {
@@ -218,11 +220,11 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
                 {
                     _logger.Debug("Authentication required, logging in.");
 
-                    AuthenticateClient(requestBuilder, settings, true);
+                    await AuthenticateClient(requestBuilder, settings, true, cancellationToken);
 
                     request = requestBuilder.Build();
 
-                    response = _httpClient.Execute(request);
+                    response = await _httpClient.ExecuteAsync(request, cancellationToken);
                 }
                 else
                 {
@@ -242,7 +244,7 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
             return Json.Deserialize<UTorrentResponse>(response.Content);
         }
 
-        private void AuthenticateClient(HttpRequestBuilder requestBuilder, UTorrentSettings settings, bool reauthenticate = false)
+        private async Task AuthenticateClient(HttpRequestBuilder requestBuilder, UTorrentSettings settings, bool reauthenticate = false, CancellationToken cancellationToken = default)
         {
             var authKey = string.Format("{0}:{1}", requestBuilder.BaseUrl, settings.Password);
 
@@ -259,7 +261,7 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
                 HttpResponse response;
                 try
                 {
-                    response = _httpClient.Execute(authLoginRequest);
+                    response = await _httpClient.ExecuteAsync(authLoginRequest, cancellationToken);
                     _logger.Debug("uTorrent authentication succeeded.");
 
                     var xmlDoc = new System.Xml.XmlDocument();

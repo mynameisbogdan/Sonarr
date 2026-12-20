@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
@@ -179,25 +180,25 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
 
             Mocker.GetMock<IDownloadStationInfoProxy>()
               .Setup(v => v.GetConfig(It.IsAny<DownloadStationSettings>()))
-              .Returns(_downloadStationConfigItems);
+              .ReturnsAsync(_downloadStationConfigItems);
 
             Mocker.GetMock<IDownloadStationTaskProxySelector>()
                   .Setup(s => s.GetProxy(It.IsAny<DownloadStationSettings>()))
-                  .Returns(Mocker.GetMock<IDownloadStationTaskProxy>().Object);
+                  .ReturnsAsync(Mocker.GetMock<IDownloadStationTaskProxy>().Object);
         }
 
         protected void GivenSharedFolder()
         {
             Mocker.GetMock<ISharedFolderResolver>()
-                  .Setup(s => s.RemapToFullPath(It.IsAny<OsPath>(), It.IsAny<DownloadStationSettings>(), It.IsAny<string>()))
-                  .Returns<OsPath, DownloadStationSettings, string>((path, setttings, serial) => _physicalPath);
+                  .Setup(s => s.RemapToFullPath(It.IsAny<OsPath>(), It.IsAny<DownloadStationSettings>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                  .ReturnsAsync((OsPath _, DownloadStationSettings _, string _, CancellationToken _) => _physicalPath);
         }
 
         protected void GivenSerialNumber()
         {
             Mocker.GetMock<ISerialNumberProvider>()
                 .Setup(s => s.GetSerialNumber(It.IsAny<DownloadStationSettings>()))
-                .Returns(_serialNumber);
+                .ReturnsAsync(_serialNumber);
         }
 
         protected void GivenTvCategory()
@@ -219,7 +220,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
 
             Mocker.GetMock<IDownloadStationTaskProxy>()
                   .Setup(s => s.GetTasks(It.IsAny<DownloadStationSettings>()))
-                  .Returns(nzbs);
+                  .ReturnsAsync(nzbs);
         }
 
         protected void PrepareClientToReturnQueuedItem()
@@ -247,7 +248,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
 
             Mocker.GetMock<IDownloadStationTaskProxy>()
                   .Setup(d => d.GetTasks(_settings))
-                  .Returns(tasks);
+                  .ReturnsAsync(tasks);
         }
 
         [Test]
@@ -301,17 +302,19 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
         }
 
         [Test]
-        public void GetItems_should_return_empty_list_if_no_tasks_available()
+        public async Task GetItems_should_return_empty_list_if_no_tasks_available()
         {
             GivenSerialNumber();
             GivenSharedFolder();
             GivenTasks(new List<DownloadStationTask>());
 
-            Subject.GetItems().Should().BeEmpty();
+            var items = await Subject.GetItems().ToListAsync();
+
+            items.Should().BeEmpty();
         }
 
         [Test]
-        public void GetItems_should_return_ignore_tasks_of_unknown_type()
+        public async Task GetItems_should_return_ignore_tasks_of_unknown_type()
         {
             GivenSerialNumber();
             GivenSharedFolder();
@@ -319,11 +322,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
 
             _completed.Type = "ipfs";
 
-            Subject.GetItems().Should().BeEmpty();
+            var items = await Subject.GetItems().ToListAsync();
+
+            items.Should().BeEmpty();
         }
 
         [Test]
-        public void GetItems_should_ignore_downloads_in_wrong_folder()
+        public async Task GetItems_should_ignore_downloads_in_wrong_folder()
         {
             _settings.TvDirectory = @"/shared/folder/sub";
 
@@ -331,7 +336,9 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
             GivenSharedFolder();
             GivenTasks(new List<DownloadStationTask> { _completed });
 
-            Subject.GetItems().Should().BeEmpty();
+            var items = await Subject.GetItems().ToListAsync();
+
+            items.Should().BeEmpty();
         }
 
         [Test]
@@ -344,7 +351,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
             GivenSerialNumber();
             GivenAllKindOfTasks();
 
-            Assert.Throws(Is.InstanceOf<Exception>(), () => Subject.GetItems());
+            Assert.ThrowsAsync(Is.InstanceOf<Exception>(), async () => await Subject.GetItems().ToListAsync());
             ExceptionVerification.ExpectedErrors(0);
         }
 
@@ -358,7 +365,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
             GivenSharedFolder();
             GivenAllKindOfTasks();
 
-            Assert.Throws(Is.InstanceOf<Exception>(), () => Subject.GetItems());
+            Assert.ThrowsAsync(Is.InstanceOf<Exception>(), async () => await Subject.GetItems().ToListAsync());
             ExceptionVerification.ExpectedErrors(0);
         }
 
@@ -378,7 +385,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
         }
 
         [Test]
-        public void GetItems_should_not_map_outputpath_for_queued_or_downloading_tasks()
+        public async Task GetItems_should_not_map_outputpath_for_queued_or_downloading_tasks()
         {
             GivenSerialNumber();
             GivenSharedFolder();
@@ -388,14 +395,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
                 _queued, _downloading
             });
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().HaveCount(2);
             items.Should().OnlyContain(v => v.OutputPath.IsEmpty);
         }
 
         [Test]
-        public void GetItems_should_map_outputpath_for_completed_or_failed_tasks()
+        public async Task GetItems_should_map_outputpath_for_completed_or_failed_tasks()
         {
             GivenSerialNumber();
             GivenSharedFolder();
@@ -405,7 +412,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
                 _completed, _failed, _seeding
             });
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().HaveCount(3);
             items.Should().OnlyContain(v => !v.OutputPath.IsEmpty);
@@ -423,7 +430,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
         [TestCase(DownloadStationTaskStatus.FilehostingWaiting, DownloadItemStatus.Queued)]
         [TestCase(DownloadStationTaskStatus.Waiting, DownloadItemStatus.Queued)]
         [TestCase(DownloadStationTaskStatus.Unknown, DownloadItemStatus.Queued)]
-        public void GetItems_should_return_item_as_downloadItemStatus(DownloadStationTaskStatus apiStatus, DownloadItemStatus expectedItemStatus)
+        public async Task GetItems_should_return_item_as_downloadItemStatus(DownloadStationTaskStatus apiStatus, DownloadItemStatus expectedItemStatus)
         {
             GivenSerialNumber();
             GivenSharedFolder();
@@ -432,7 +439,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
 
             GivenTasks(new List<DownloadStationTask>() { _queued });
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
             items.Should().HaveCount(1);
 
             items.First().Status.Should().Be(expectedItemStatus);

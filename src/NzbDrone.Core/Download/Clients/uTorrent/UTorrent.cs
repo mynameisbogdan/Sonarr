@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Cache;
@@ -41,30 +44,30 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
             _torrentCache = cacheManager.GetCache<UTorrentTorrentCache>(GetType(), "differentialTorrents");
         }
 
-        public override void MarkItemAsImported(DownloadClientItem downloadClientItem)
+        public override async Task MarkItemAsImported(DownloadClientItem downloadClientItem, CancellationToken cancellationToken = default)
         {
             // set post-import category
             if (Settings.TvImportedCategory.IsNotNullOrWhiteSpace() &&
                 Settings.TvImportedCategory != Settings.TvCategory)
             {
-                _proxy.SetTorrentLabel(downloadClientItem.DownloadId.ToLower(), Settings.TvImportedCategory, Settings);
+                await _proxy.SetTorrentLabel(downloadClientItem.DownloadId.ToLower(), Settings.TvImportedCategory, Settings, cancellationToken);
 
                 // old label must be explicitly removed
                 if (Settings.TvCategory.IsNotNullOrWhiteSpace())
                 {
-                    _proxy.RemoveTorrentLabel(downloadClientItem.DownloadId.ToLower(), Settings.TvCategory, Settings);
+                    await _proxy.RemoveTorrentLabel(downloadClientItem.DownloadId.ToLower(), Settings.TvCategory, Settings, cancellationToken);
                 }
             }
         }
 
-        protected override string AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink)
+        protected override async Task<string> AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink, CancellationToken cancellationToken = default)
         {
-            _proxy.AddTorrentFromUrl(magnetLink, Settings);
-            _proxy.SetTorrentSeedingConfiguration(hash, remoteEpisode.SeedConfiguration, Settings);
+            await _proxy.AddTorrentFromUrl(magnetLink, Settings, cancellationToken);
+            await _proxy.SetTorrentSeedingConfiguration(hash, remoteEpisode.SeedConfiguration, Settings, cancellationToken);
 
             if (Settings.TvCategory.IsNotNullOrWhiteSpace())
             {
-                _proxy.SetTorrentLabel(hash, Settings.TvCategory, Settings);
+                await _proxy.SetTorrentLabel(hash, Settings.TvCategory, Settings, cancellationToken);
             }
 
             var isRecentEpisode = remoteEpisode.IsRecentEpisode();
@@ -72,22 +75,22 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
             if ((isRecentEpisode && Settings.RecentTvPriority == (int)UTorrentPriority.First) ||
                 (!isRecentEpisode && Settings.OlderTvPriority == (int)UTorrentPriority.First))
             {
-                _proxy.MoveTorrentToTopInQueue(hash, Settings);
+                await _proxy.MoveTorrentToTopInQueue(hash, Settings, cancellationToken);
             }
 
-            _proxy.SetState(hash, (UTorrentState)Settings.IntialState, Settings);
+            await _proxy.SetState(hash, (UTorrentState)Settings.IntialState, Settings, cancellationToken);
 
             return hash;
         }
 
-        protected override string AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent)
+        protected override async Task<string> AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent, CancellationToken cancellationToken = default)
         {
-            _proxy.AddTorrentFromFile(filename, fileContent, Settings);
-            _proxy.SetTorrentSeedingConfiguration(hash, remoteEpisode.SeedConfiguration, Settings);
+            await _proxy.AddTorrentFromFile(filename, fileContent, Settings, cancellationToken);
+            await _proxy.SetTorrentSeedingConfiguration(hash, remoteEpisode.SeedConfiguration, Settings, cancellationToken);
 
             if (Settings.TvCategory.IsNotNullOrWhiteSpace())
             {
-                _proxy.SetTorrentLabel(hash, Settings.TvCategory, Settings);
+                await _proxy.SetTorrentLabel(hash, Settings.TvCategory, Settings, cancellationToken);
             }
 
             var isRecentEpisode = remoteEpisode.IsRecentEpisode();
@@ -95,10 +98,10 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
             if ((isRecentEpisode && Settings.RecentTvPriority == (int)UTorrentPriority.First) ||
                 (!isRecentEpisode && Settings.OlderTvPriority == (int)UTorrentPriority.First))
             {
-                _proxy.MoveTorrentToTopInQueue(hash, Settings);
+                await _proxy.MoveTorrentToTopInQueue(hash, Settings, cancellationToken);
             }
 
-            _proxy.SetState(hash, (UTorrentState)Settings.IntialState, Settings);
+            await _proxy.SetState(hash, (UTorrentState)Settings.IntialState, Settings, cancellationToken);
 
             return hash;
         }
@@ -107,11 +110,9 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
 
         public override ProviderMessage Message => new(_localizationService.GetLocalizedString("DownloadClientUTorrentProviderMessage"), ProviderMessageType.Warning);
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override async IAsyncEnumerable<DownloadClientItem> GetItems([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var torrents = GetTorrents();
-
-            var queueItems = new List<DownloadClientItem>();
+            var torrents = await GetTorrents(cancellationToken);
 
             foreach (var torrent in torrents)
             {
@@ -174,20 +175,18 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
                     !torrent.Status.HasFlag(UTorrentTorrentStatus.Queued) &&
                     !torrent.Status.HasFlag(UTorrentTorrentStatus.Started);
 
-                queueItems.Add(item);
+                yield return item;
             }
-
-            return queueItems;
         }
 
-        private List<UTorrentTorrent> GetTorrents()
+        private async Task<List<UTorrentTorrent>> GetTorrents(CancellationToken cancellationToken = default)
         {
             List<UTorrentTorrent> torrents;
 
             var cacheKey = string.Format("{0}:{1}:{2}", Settings.Host, Settings.Port, Settings.TvCategory);
             var cache = _torrentCache.Find(cacheKey);
 
-            var response = _proxy.GetTorrents(cache == null ? null : cache.CacheID, Settings);
+            var response = await _proxy.GetTorrents(cache == null ? null : cache.CacheID, Settings, cancellationToken);
 
             if (cache != null && response.Torrents == null)
             {
@@ -214,14 +213,14 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
             return torrents;
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
-            _proxy.RemoveTorrent(item.DownloadId, deleteData, Settings);
+            await _proxy.RemoveTorrent(item.DownloadId, deleteData, Settings, cancellationToken);
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override async Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
-            var config = _proxy.GetConfig(Settings);
+            var config = await _proxy.GetConfig(Settings, cancellationToken);
 
             var destDir = new OsPath(null);
 
@@ -253,22 +252,22 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
             return status;
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
-            failures.AddIfNotNull(TestConnection());
+            failures.AddIfNotNull(await TestConnection(cancellationToken));
             if (failures.HasErrors())
             {
                 return;
             }
 
-            failures.AddIfNotNull(TestGetTorrents());
+            failures.AddIfNotNull(await TestGetTorrents(cancellationToken));
         }
 
-        private ValidationFailure TestConnection()
+        private async Task<ValidationFailure> TestConnection(CancellationToken cancellationToken = default)
         {
             try
             {
-                var version = _proxy.GetVersion(Settings);
+                var version = await _proxy.GetVersion(Settings, cancellationToken);
 
                 if (version < 25406)
                 {
@@ -301,7 +300,7 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
 
                 return new NzbDroneValidationFailure(string.Empty, _localizationService.GetLocalizedString("DownloadClientValidationUnknownException", new Dictionary<string, object> { { "exception", ex.Message } }));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Failed to test uTorrent");
 
@@ -314,13 +313,13 @@ namespace NzbDrone.Core.Download.Clients.UTorrent
             return null;
         }
 
-        private ValidationFailure TestGetTorrents()
+        private async Task<ValidationFailure> TestGetTorrents(CancellationToken cancellationToken = default)
         {
             try
             {
-                _proxy.GetTorrents(null, Settings);
+                await _proxy.GetTorrents(null, Settings, cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Failed to get torrents");
                 return new NzbDroneValidationFailure(string.Empty, _localizationService.GetLocalizedString("DownloadClientValidationTestTorrents", new Dictionary<string, object> { { "exceptionMessage", ex.Message } }));

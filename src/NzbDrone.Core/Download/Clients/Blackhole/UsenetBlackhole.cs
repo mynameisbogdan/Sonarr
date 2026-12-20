@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -35,7 +38,7 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
             ScanGracePeriod = TimeSpan.FromSeconds(30);
         }
 
-        protected override string AddFromNzbFile(RemoteEpisode remoteEpisode, string filename, byte[] fileContent)
+        protected override async Task<string> AddFromNzbFile(RemoteEpisode remoteEpisode, string filename, byte[] fileContent, CancellationToken cancellationToken = default)
         {
             var title = remoteEpisode.Release.Title;
 
@@ -43,9 +46,9 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
 
             var filepath = Path.Combine(Settings.NzbFolder, title + ".nzb");
 
-            using (var stream = _diskProvider.OpenWriteStream(filepath))
+            await using (var stream = _diskProvider.OpenWriteStream(filepath))
             {
-                stream.Write(fileContent, 0, fileContent.Length);
+                await stream.WriteAsync(fileContent, cancellationToken);
             }
 
             _logger.Debug("NZB Download succeeded, saved to: {0}", filepath);
@@ -55,7 +58,7 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
 
         public override string Name => _localizationService.GetLocalizedString("UsenetBlackhole");
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override async IAsyncEnumerable<DownloadClientItem> GetItems([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             foreach (var item in _scanWatchFolder.GetItems(Settings.WatchFolder, ScanGracePeriod))
             {
@@ -81,7 +84,7 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
             }
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
             if (!deleteData)
             {
@@ -91,7 +94,7 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
             DeleteItemData(item);
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override async Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
             return new DownloadClientInfo
             {
@@ -100,7 +103,7 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
             };
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
             failures.AddIfNotNull(TestFolder(Settings.NzbFolder, "NzbFolder"));
             failures.AddIfNotNull(TestFolder(Settings.WatchFolder, "WatchFolder"));

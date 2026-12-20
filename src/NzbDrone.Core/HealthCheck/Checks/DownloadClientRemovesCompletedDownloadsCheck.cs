@@ -39,7 +39,7 @@ namespace NzbDrone.Core.HealthCheck.Checks
                 try
                 {
                     var clientName = client.Definition.Name;
-                    var status = client.GetStatus();
+                    var status = client.GetStatus().GetAwaiter().GetResult();
 
                     if (status.RemovesCompletedDownloads)
                     {

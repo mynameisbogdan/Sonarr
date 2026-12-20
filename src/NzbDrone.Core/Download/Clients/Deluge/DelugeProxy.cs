@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Dynamic;
 using System.Linq;
 using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using NLog;
 using NzbDrone.Common.Cache;
@@ -14,22 +16,22 @@ namespace NzbDrone.Core.Download.Clients.Deluge
 {
     public interface IDelugeProxy
     {
-        string GetVersion(DelugeSettings settings);
-        Dictionary<string, object> GetConfig(DelugeSettings settings);
-        DelugeTorrent[] GetTorrents(DelugeSettings settings);
-        DelugeTorrent[] GetTorrentsByLabel(string label, DelugeSettings settings);
-        string[] GetMethods(DelugeSettings settings);
-        string[] GetAvailableLabels(DelugeSettings settings);
-        DelugeLabel GetLabelOptions(DelugeSettings settings);
-        void SetTorrentLabel(string hash, string label, DelugeSettings settings);
-        void SetTorrentConfiguration(string hash, string key, object value, DelugeSettings settings);
-        void SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, DelugeSettings settings);
-        void AddLabel(string label, DelugeSettings settings);
-        string AddTorrentFromMagnet(string magnetLink, DelugeSettings settings);
-        string AddTorrentFromFile(string filename, byte[] fileContent, DelugeSettings settings);
-        bool RemoveTorrent(string hash, bool removeData, DelugeSettings settings);
-        void MoveTorrentToTopInQueue(string hash, DelugeSettings settings);
-        void ReconnectToDaemon(DelugeSettings settings);
+        Task<string> GetVersion(DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task<Dictionary<string, object>> GetConfig(DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task<DelugeTorrent[]> GetTorrents(DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task<DelugeTorrent[]> GetTorrentsByLabel(string label, DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task<string[]> GetMethods(DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task<string[]> GetAvailableLabels(DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task<DelugeLabel> GetLabelOptions(DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task SetTorrentLabel(string hash, string label, DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task SetTorrentConfiguration(string hash, string key, object value, DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task AddLabel(string label, DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task<string> AddTorrentFromMagnet(string magnetLink, DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task<string> AddTorrentFromFile(string filename, byte[] fileContent, DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task<bool> RemoveTorrent(string hash, bool removeData, DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task MoveTorrentToTopInQueue(string hash, DelugeSettings settings, CancellationToken cancellationToken = default);
+        Task ReconnectToDaemon(DelugeSettings settings, CancellationToken cancellationToken = default);
     }
 
     public class DelugeProxy : IDelugeProxy
@@ -49,55 +51,55 @@ namespace NzbDrone.Core.Download.Clients.Deluge
             _authCookieCache = cacheManager.GetCache<Dictionary<string, string>>(GetType(), "authCookies");
         }
 
-        public string GetVersion(DelugeSettings settings)
+        public async Task<string> GetVersion(DelugeSettings settings, CancellationToken cancellationToken = default)
         {
-            var methods = GetMethods(settings);
+            var methods = await GetMethods(settings, cancellationToken);
 
             if (methods.Contains("daemon.get_version"))
             {
-                return ProcessRequest<string>(settings, "daemon.get_version");
+                return await ProcessRequest<string>(settings, "daemon.get_version", cancellationToken);
             }
 
-            return ProcessRequest<string>(settings, "daemon.info");
+            return await ProcessRequest<string>(settings, "daemon.info", cancellationToken);
         }
 
-        public Dictionary<string, object> GetConfig(DelugeSettings settings)
+        public async Task<Dictionary<string, object>> GetConfig(DelugeSettings settings, CancellationToken cancellationToken = default)
         {
-            var response = ProcessRequest<Dictionary<string, object>>(settings, "core.get_config");
+            var response = await ProcessRequest<Dictionary<string, object>>(settings, "core.get_config", cancellationToken);
 
             return response;
         }
 
-        public DelugeTorrent[] GetTorrents(DelugeSettings settings)
+        public async Task<DelugeTorrent[]> GetTorrents(DelugeSettings settings, CancellationToken cancellationToken = default)
         {
             var filter = new Dictionary<string, object>();
 
             // TODO: get_torrents_status returns the files as well, which starts to cause deluge timeouts when you get enough season packs.
-            // var response = ProcessRequest<Dictionary<String, DelugeTorrent>>(settings, "core.get_torrents_status", filter, new String[0]);
-            var response = ProcessRequest<DelugeUpdateUIResult>(settings, "web.update_ui", RequiredProperties, filter);
+            // var response = await ProcessRequest<Dictionary<String, DelugeTorrent>>(settings, "core.get_torrents_status", filter, new String[0]);
+            var response = await ProcessRequest<DelugeUpdateUIResult>(settings, "web.update_ui", cancellationToken, RequiredProperties, filter);
 
             return GetTorrents(response);
         }
 
-        public DelugeTorrent[] GetTorrentsByLabel(string label, DelugeSettings settings)
+        public async Task<DelugeTorrent[]> GetTorrentsByLabel(string label, DelugeSettings settings, CancellationToken cancellationToken = default)
         {
             var filter = new Dictionary<string, object>();
             filter.Add("label", label);
 
-            // var response = ProcessRequest<Dictionary<String, DelugeTorrent>>(settings, "core.get_torrents_status", filter, new String[0]);
-            var response = ProcessRequest<DelugeUpdateUIResult>(settings, "web.update_ui", RequiredProperties, filter);
+            // var response = await ProcessRequest<Dictionary<String, DelugeTorrent>>(settings, "core.get_torrents_status", filter, new String[0]);
+            var response = await ProcessRequest<DelugeUpdateUIResult>(settings, "web.update_ui", cancellationToken, RequiredProperties, filter);
 
             return GetTorrents(response);
         }
 
-        public string[] GetMethods(DelugeSettings settings)
+        public async Task<string[]> GetMethods(DelugeSettings settings, CancellationToken cancellationToken = default)
         {
-            var response = ProcessRequest<string[]>(settings, "system.listMethods");
+            var response = await ProcessRequest<string[]>(settings, "system.listMethods", cancellationToken);
 
             return response;
         }
 
-        public string AddTorrentFromMagnet(string magnetLink, DelugeSettings settings)
+        public async Task<string> AddTorrentFromMagnet(string magnetLink, DelugeSettings settings, CancellationToken cancellationToken = default)
         {
             dynamic options = new ExpandoObject();
 
@@ -115,12 +117,12 @@ namespace NzbDrone.Core.Download.Clients.Deluge
               options.move_completed = true;
             }
 
-            var response = ProcessRequest<string>(settings, "core.add_torrent_magnet", magnetLink, options);
+            var response = await ProcessRequest<string>(settings, "core.add_torrent_magnet", cancellationToken, magnetLink, options);
 
             return response;
         }
 
-        public string AddTorrentFromFile(string filename, byte[] fileContent, DelugeSettings settings)
+        public async Task<string> AddTorrentFromFile(string filename, byte[] fileContent, DelugeSettings settings, CancellationToken cancellationToken = default)
         {
             dynamic options = new ExpandoObject();
 
@@ -138,46 +140,46 @@ namespace NzbDrone.Core.Download.Clients.Deluge
               options.move_completed = true;
             }
 
-            var response = ProcessRequest<string>(settings, "core.add_torrent_file", filename, fileContent, options);
+            var response = await ProcessRequest<string>(settings, "core.add_torrent_file", cancellationToken, filename, fileContent, options);
 
             return response;
         }
 
-        public bool RemoveTorrent(string hash, bool removeData, DelugeSettings settings)
+        public async Task<bool> RemoveTorrent(string hash, bool removeData, DelugeSettings settings, CancellationToken cancellationToken = default)
         {
-            var response = ProcessRequest<bool>(settings, "core.remove_torrent", hash, removeData);
+            var response = await ProcessRequest<bool>(settings, "core.remove_torrent", cancellationToken, hash, removeData);
 
             return response;
         }
 
-        public void MoveTorrentToTopInQueue(string hash, DelugeSettings settings)
+        public async Task MoveTorrentToTopInQueue(string hash, DelugeSettings settings, CancellationToken cancellationToken = default)
         {
-            ProcessRequest<object>(settings, "core.queue_top", (object)new string[] { hash });
+            await ProcessRequest<object>(settings, "core.queue_top", cancellationToken, (object)new string[] { hash });
         }
 
-        public string[] GetAvailableLabels(DelugeSettings settings)
+        public async Task<string[]> GetAvailableLabels(DelugeSettings settings, CancellationToken cancellationToken = default)
         {
-            var response = ProcessRequest<string[]>(settings, "label.get_labels");
+            var response = await ProcessRequest<string[]>(settings, "label.get_labels", cancellationToken);
 
             return response;
         }
 
-        public DelugeLabel GetLabelOptions(DelugeSettings settings)
+        public async Task<DelugeLabel> GetLabelOptions(DelugeSettings settings, CancellationToken cancellationToken = default)
         {
-            var response = ProcessRequest<DelugeLabel>(settings, "label.get_options", settings.TvCategory);
+            var response = await ProcessRequest<DelugeLabel>(settings, "label.get_options", cancellationToken, settings.TvCategory);
 
             return response;
         }
 
-        public void SetTorrentConfiguration(string hash, string key, object value, DelugeSettings settings)
+        public async Task SetTorrentConfiguration(string hash, string key, object value, DelugeSettings settings, CancellationToken cancellationToken = default)
         {
             var arguments = new Dictionary<string, object>();
             arguments.Add(key, value);
 
-            ProcessRequest<object>(settings, "core.set_torrent_options", new string[] { hash }, arguments);
+            await ProcessRequest<object>(settings, "core.set_torrent_options", cancellationToken, new string[] { hash }, arguments);
         }
 
-        public void SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, DelugeSettings settings)
+        public async Task SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, DelugeSettings settings, CancellationToken cancellationToken = default)
         {
             if (seedConfiguration == null)
             {
@@ -192,26 +194,26 @@ namespace NzbDrone.Core.Download.Clients.Deluge
                 ratioArguments.Add("stop_at_ratio", 1);
             }
 
-            ProcessRequest<object>(settings, "core.set_torrent_options", new[] { hash }, ratioArguments);
+            await ProcessRequest<object>(settings, "core.set_torrent_options", cancellationToken, new[] { hash }, ratioArguments);
         }
 
-        public void AddLabel(string label, DelugeSettings settings)
+        public async Task AddLabel(string label, DelugeSettings settings, CancellationToken cancellationToken = default)
         {
-            ProcessRequest<object>(settings, "label.add", label);
+            await ProcessRequest<object>(settings, "label.add", cancellationToken, label);
         }
 
-        public void SetTorrentLabel(string hash, string label, DelugeSettings settings)
+        public async Task SetTorrentLabel(string hash, string label, DelugeSettings settings, CancellationToken cancellationToken = default)
         {
-            ProcessRequest<object>(settings, "label.set_torrent", hash, label);
+            await ProcessRequest<object>(settings, "label.set_torrent", cancellationToken, hash, label);
         }
 
-        public void ReconnectToDaemon(DelugeSettings settings)
+        public async Task ReconnectToDaemon(DelugeSettings settings, CancellationToken cancellationToken = default)
         {
-            ProcessRequest<string>(settings, "web.disconnect");
-            ConnectDaemon(BuildRequest(settings));
+            await ProcessRequest<string>(settings, "web.disconnect", cancellationToken);
+            await ConnectDaemon(await BuildRequest(settings, cancellationToken), cancellationToken);
         }
 
-        private JsonRpcRequestBuilder BuildRequest(DelugeSettings settings)
+        private async Task<JsonRpcRequestBuilder> BuildRequest(DelugeSettings settings, CancellationToken cancellationToken = default)
         {
             var url = HttpRequestBuilder.BuildBaseUrl(settings.UseSsl, settings.Host, settings.Port, settings.UrlBase);
 
@@ -221,25 +223,25 @@ namespace NzbDrone.Core.Download.Clients.Deluge
             requestBuilder.Resource("json");
             requestBuilder.PostProcess += r => r.RequestTimeout = TimeSpan.FromSeconds(15);
 
-            AuthenticateClient(requestBuilder, settings);
+            await AuthenticateClient(requestBuilder, settings, cancellationToken: cancellationToken);
 
             return requestBuilder;
         }
 
-        protected TResult ProcessRequest<TResult>(DelugeSettings settings, string method, params object[] arguments)
+        protected async Task<TResult> ProcessRequest<TResult>(DelugeSettings settings, string method, CancellationToken cancellationToken = default, params object[] arguments)
         {
-            var requestBuilder = BuildRequest(settings);
+            var requestBuilder = await BuildRequest(settings, cancellationToken);
 
-            var response = ExecuteRequest<TResult>(requestBuilder, method, arguments);
+            var response = await ExecuteRequest<TResult>(requestBuilder, method, cancellationToken, arguments);
 
             if (response.Error != null)
             {
                 var error = response.Error.ToObject<DelugeError>();
                 if (error.Code == 1 || error.Code == 2)
                 {
-                    AuthenticateClient(requestBuilder, settings, true);
+                    await AuthenticateClient(requestBuilder, settings, true, cancellationToken);
 
-                    response = ExecuteRequest<TResult>(requestBuilder, method, arguments);
+                    response = await ExecuteRequest<TResult>(requestBuilder, method, cancellationToken, arguments);
 
                     if (response.Error == null)
                     {
@@ -257,14 +259,14 @@ namespace NzbDrone.Core.Download.Clients.Deluge
             return response.Result;
         }
 
-        private JsonRpcResponse<TResult> ExecuteRequest<TResult>(JsonRpcRequestBuilder requestBuilder, string method, params object[] arguments)
+        private async Task<JsonRpcResponse<TResult>> ExecuteRequest<TResult>(JsonRpcRequestBuilder requestBuilder, string method, CancellationToken cancellationToken = default, params object[] arguments)
         {
             var request = requestBuilder.Call(method, arguments).Build();
 
             HttpResponse response;
             try
             {
-                response = _httpClient.Execute(request);
+                response = await _httpClient.ExecuteAsync(request, cancellationToken);
 
                 return Json.Deserialize<JsonRpcResponse<TResult>>(response.Content);
             }
@@ -303,7 +305,7 @@ namespace NzbDrone.Core.Download.Clients.Deluge
             }
         }
 
-        private void AuthenticateClient(JsonRpcRequestBuilder requestBuilder, DelugeSettings settings, bool reauthenticate = false)
+        private async Task AuthenticateClient(JsonRpcRequestBuilder requestBuilder, DelugeSettings settings, bool reauthenticate = false, CancellationToken cancellationToken = default)
         {
             var authKey = string.Format("{0}:{1}", requestBuilder.BaseUrl, settings.Password);
 
@@ -314,7 +316,7 @@ namespace NzbDrone.Core.Download.Clients.Deluge
                 _authCookieCache.Remove(authKey);
 
                 var authLoginRequest = requestBuilder.Call("auth.login", settings.Password).Build();
-                var response = _httpClient.Execute(authLoginRequest);
+                var response = await _httpClient.ExecuteAsync(authLoginRequest, cancellationToken);
                 var result = Json.Deserialize<JsonRpcResponse<bool>>(response.Content);
                 if (!result.Result)
                 {
@@ -330,7 +332,7 @@ namespace NzbDrone.Core.Download.Clients.Deluge
 
                 requestBuilder.SetCookies(cookies);
 
-                ConnectDaemon(requestBuilder);
+                await ConnectDaemon(requestBuilder, cancellationToken);
             }
             else
             {
@@ -338,9 +340,9 @@ namespace NzbDrone.Core.Download.Clients.Deluge
             }
         }
 
-        private void ConnectDaemon(JsonRpcRequestBuilder requestBuilder)
+        private async Task ConnectDaemon(JsonRpcRequestBuilder requestBuilder, CancellationToken cancellationToken = default)
         {
-            var resultConnected = ExecuteRequest<bool>(requestBuilder, "web.connected");
+            var resultConnected = await ExecuteRequest<bool>(requestBuilder, "web.connected", cancellationToken);
             VerifyResponse(resultConnected);
 
             if (resultConnected.Result)
@@ -348,7 +350,7 @@ namespace NzbDrone.Core.Download.Clients.Deluge
                 return;
             }
 
-            var resultHosts = ExecuteRequest<List<object[]>>(requestBuilder, "web.get_hosts");
+            var resultHosts = await ExecuteRequest<List<object[]>>(requestBuilder, "web.get_hosts", cancellationToken);
             VerifyResponse(resultHosts);
 
             if (resultHosts.Result != null)
@@ -358,7 +360,7 @@ namespace NzbDrone.Core.Download.Clients.Deluge
 
                 if (connection != null)
                 {
-                    var resultConnect = ExecuteRequest<object>(requestBuilder, "web.connect", new object[] { connection[0] });
+                    var resultConnect = await ExecuteRequest<object>(requestBuilder, "web.connect", cancellationToken, new object[] { connection[0] });
                     VerifyResponse(resultConnect);
 
                     return;

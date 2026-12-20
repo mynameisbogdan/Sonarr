@@ -18,38 +18,38 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
         {
             Mocker.GetMock<ITransmissionProxy>()
                 .Setup(v => v.GetClientVersion(It.IsAny<TransmissionSettings>(), It.IsAny<bool>()))
-                .Returns("4.0.6");
+                .ReturnsAsync("4.0.6");
         }
 
         [Test]
-        public void queued_item_should_have_required_properties()
+        public async Task queued_item_should_have_required_properties()
         {
             PrepareClientToReturnQueuedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyQueued(item);
         }
 
         [Test]
-        public void downloading_item_should_have_required_properties()
+        public async Task downloading_item_should_have_required_properties()
         {
             PrepareClientToReturnDownloadingItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyDownloading(item);
         }
 
         [Test]
-        public void failed_item_should_have_required_properties()
+        public async Task failed_item_should_have_required_properties()
         {
             PrepareClientToReturnFailedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyWarning(item);
         }
 
         [Test]
-        public void completed_download_should_have_required_properties()
+        public async Task completed_download_should_have_required_properties()
         {
             PrepareClientToReturnCompletedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyCompleted(item);
 
             item.CanBeRemoved.Should().BeFalse();
@@ -57,11 +57,11 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
         }
 
         [Test]
-        public void magnet_download_should_be_returned_as_queued()
+        public async Task magnet_download_should_be_returned_as_queued()
         {
             PrepareClientToReturnMagnetItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(DownloadItemStatus.Queued);
         }
@@ -99,7 +99,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
         {
             Mocker.GetMock<ITransmissionProxy>()
                 .Setup(v => v.GetClientVersion(It.IsAny<TransmissionSettings>(), It.IsAny<bool>()))
-                .Returns("3.0.6");
+                .ReturnsAsync("3.0.6");
 
             GivenTvCategory();
             GivenSuccessfulDownload();
@@ -119,7 +119,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
         {
             Mocker.GetMock<ITransmissionProxy>()
                 .Setup(v => v.GetClientVersion(It.IsAny<TransmissionSettings>(), It.IsAny<bool>()))
-                .Returns("3.0.6");
+                .ReturnsAsync("3.0.6");
 
             GivenTvCategory();
             GivenTvDirectory();
@@ -174,7 +174,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
         {
             Mocker.GetMock<ITransmissionProxy>()
                 .Setup(v => v.GetClientVersion(It.IsAny<TransmissionSettings>(), It.IsAny<bool>()))
-                .Returns("3.0.6");
+                .ReturnsAsync("3.0.6");
             GivenTvCategory();
             GivenSuccessfulDownload();
 
@@ -225,13 +225,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
         [TestCase(TransmissionTorrentStatus.Downloading, DownloadItemStatus.Downloading)]
         [TestCase(TransmissionTorrentStatus.SeedingWait, DownloadItemStatus.Downloading)]
         [TestCase(TransmissionTorrentStatus.Seeding, DownloadItemStatus.Downloading)]
-        public void GetItems_should_return_queued_item_as_downloadItemStatus(TransmissionTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus)
+        public async Task GetItems_should_return_queued_item_as_downloadItemStatus(TransmissionTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus)
         {
             _queued.Status = apiStatus;
 
             PrepareClientToReturnQueuedItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(expectedItemStatus);
         }
@@ -239,13 +239,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
         [TestCase(TransmissionTorrentStatus.Queued, DownloadItemStatus.Queued)]
         [TestCase(TransmissionTorrentStatus.Downloading, DownloadItemStatus.Downloading)]
         [TestCase(TransmissionTorrentStatus.Seeding, DownloadItemStatus.Downloading)]
-        public void GetItems_should_return_downloading_item_as_downloadItemStatus(TransmissionTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus)
+        public async Task GetItems_should_return_downloading_item_as_downloadItemStatus(TransmissionTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus)
         {
             _downloading.Status = apiStatus;
 
             PrepareClientToReturnDownloadingItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(expectedItemStatus);
         }
@@ -256,13 +256,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
         [TestCase(TransmissionTorrentStatus.Queued, DownloadItemStatus.Completed, false)]
         [TestCase(TransmissionTorrentStatus.SeedingWait, DownloadItemStatus.Completed, false)]
         [TestCase(TransmissionTorrentStatus.Seeding, DownloadItemStatus.Completed, false)]
-        public void GetItems_should_return_completed_item_as_downloadItemStatus(TransmissionTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus, bool expectedValue)
+        public async Task GetItems_should_return_completed_item_as_downloadItemStatus(TransmissionTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus, bool expectedValue)
         {
             _completed.Status = apiStatus;
 
             PrepareClientToReturnCompletedItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(expectedItemStatus);
             item.CanBeRemoved.Should().Be(expectedValue);
@@ -270,9 +270,9 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
         }
 
         [Test]
-        public void should_return_status_with_outputdirs()
+        public async Task should_return_status_with_outputdirs()
         {
-            var result = Subject.GetStatus();
+            var result = await Subject.GetStatus();
 
             result.IsLocalhost.Should().BeTrue();
             result.OutputRootFolders.Should().NotBeNull();
@@ -280,7 +280,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
         }
 
         [Test]
-        public void should_exclude_items_not_in_category()
+        public async Task should_exclude_items_not_in_category()
         {
             GivenTvCategory();
 
@@ -292,14 +292,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
                     _queued
                 });
 
-            var items = Subject.GetItems().ToList();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Count.Should().Be(1);
             items.First().Status.Should().Be(DownloadItemStatus.Downloading);
         }
 
         [Test]
-        public void should_exclude_items_not_in_TvDirectory()
+        public async Task should_exclude_items_not_in_TvDirectory()
         {
             GivenTvDirectory();
 
@@ -311,14 +311,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
                     _queued
                 });
 
-            var items = Subject.GetItems().ToList();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Count.Should().Be(1);
             items.First().Status.Should().Be(DownloadItemStatus.Downloading);
         }
 
         [Test]
-        public void should_fix_forward_slashes()
+        public async Task should_fix_forward_slashes()
         {
             WindowsOnly();
 
@@ -329,7 +329,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
                     _downloading
                 });
 
-            var items = Subject.GetItems().ToList();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().HaveCount(1);
             items.First().OutputPath.Should().Be(@"C:\Downloads\Finished\transmission\" + _title);
@@ -343,170 +343,170 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
         {
             Mocker.GetMock<ITransmissionProxy>()
                   .Setup(s => s.GetClientVersion(It.IsAny<TransmissionSettings>(), true))
-                  .Returns(version);
+                  .ReturnsAsync(version);
 
             Subject.Test().IsValid.Should().BeTrue();
         }
 
         [TestCase(-1)] // Infinite/Unknown
         [TestCase(-2)] // Magnet Downloading
-        public void should_ignore_negative_eta(long eta)
+        public async Task should_ignore_negative_eta(long eta)
         {
             _completed.Eta = eta;
 
             PrepareClientToReturnCompletedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.RemainingTime.Should().NotHaveValue();
         }
 
         [TestCase(2147483648)] // 2038-01-19T03:14:08Z > int.MaxValue as unix timestamp can be either an int or a long
-        public void should_support_long_values_for_eta_in_seconds(long eta)
+        public async Task should_support_long_values_for_eta_in_seconds(long eta)
         {
             _downloading.Eta = eta;
 
             PrepareClientToReturnDownloadingItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.RemainingTime.Should().Be(TimeSpan.FromSeconds(eta));
         }
 
         [TestCase(2147483648000)] // works with milliseconds format too
-        public void should_support_long_values_for_eta_in_milliseconds(long eta)
+        public async Task should_support_long_values_for_eta_in_milliseconds(long eta)
         {
             _downloading.Eta = eta;
 
             PrepareClientToReturnDownloadingItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.RemainingTime.Should().Be(TimeSpan.FromMilliseconds(eta));
         }
 
         [Test]
-        public void should_not_be_removable_and_should_not_allow_move_files_if_max_ratio_reached_and_not_stopped()
+        public async Task should_not_be_removable_and_should_not_allow_move_files_if_max_ratio_reached_and_not_stopped()
         {
             GivenGlobalSeedLimits(1.0);
             PrepareClientToReturnCompletedItem(false, ratio: 1.0);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
         }
 
         [Test]
-        public void should_not_be_removable_and_should_not_allow_move_files_if_max_ratio_is_not_set()
+        public async Task should_not_be_removable_and_should_not_allow_move_files_if_max_ratio_is_not_set()
         {
             GivenGlobalSeedLimits();
             PrepareClientToReturnCompletedItem(true, ratio: 1.0);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
         }
 
         [Test]
-        public void should_be_removable_and_should_allow_move_files_if_max_ratio_reached_and_paused()
+        public async Task should_be_removable_and_should_allow_move_files_if_max_ratio_reached_and_paused()
         {
             GivenGlobalSeedLimits(1.0);
             PrepareClientToReturnCompletedItem(true, ratio: 1.0);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [Test]
-        public void should_be_removable_and_should_allow_move_files_if_overridden_max_ratio_reached_and_paused()
+        public async Task should_be_removable_and_should_allow_move_files_if_overridden_max_ratio_reached_and_paused()
         {
             GivenGlobalSeedLimits(2.0);
             PrepareClientToReturnCompletedItem(true, ratio: 1.0, ratioLimit: 0.8);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [Test]
-        public void should_not_be_removable_if_overridden_max_ratio_not_reached_and_paused()
+        public async Task should_not_be_removable_if_overridden_max_ratio_not_reached_and_paused()
         {
             GivenGlobalSeedLimits(0.2);
             PrepareClientToReturnCompletedItem(true, ratio: 0.5, ratioLimit: 0.8);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
         }
 
         [Test]
-        public void should_not_be_removable_and_should_not_allow_move_files_if_max_idletime_reached_and_not_paused()
+        public async Task should_not_be_removable_and_should_not_allow_move_files_if_max_idletime_reached_and_not_paused()
         {
             GivenGlobalSeedLimits(null, 20);
             PrepareClientToReturnCompletedItem(false, ratio: 2.0, seedingTime: 30);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
         }
 
         [Test]
-        public void should_be_removable_and_should_allow_move_files_if_max_idletime_reached_and_paused()
+        public async Task should_be_removable_and_should_allow_move_files_if_max_idletime_reached_and_paused()
         {
             GivenGlobalSeedLimits(null, 20);
             PrepareClientToReturnCompletedItem(true, ratio: 2.0, seedingTime: 20);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [Test]
-        public void should_be_removable_and_should_allow_move_files_if_overridden_max_idletime_reached_and_paused()
+        public async Task should_be_removable_and_should_allow_move_files_if_overridden_max_idletime_reached_and_paused()
         {
             GivenGlobalSeedLimits(null, 40);
             PrepareClientToReturnCompletedItem(true, ratio: 2.0, seedingTime: 20, idleLimit: 10);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [Test]
-        public void should_be_removable_and_should_not_allow_move_files_if_overridden_max_idletime_reached_and_not_paused()
+        public async Task should_be_removable_and_should_not_allow_move_files_if_overridden_max_idletime_reached_and_not_paused()
         {
             GivenGlobalSeedLimits(null, 40);
             PrepareClientToReturnCompletedItem(false, ratio: 2.0, seedingTime: 20, idleLimit: 10);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeFalse();
         }
 
         [Test]
-        public void should_not_be_removable_if_overridden_max_idletime_not_reached_and_paused()
+        public async Task should_not_be_removable_if_overridden_max_idletime_not_reached_and_paused()
         {
             GivenGlobalSeedLimits(null, 20);
             PrepareClientToReturnCompletedItem(true,  ratio: 2.0, seedingTime: 30, idleLimit: 40);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
         }
 
         [Test]
-        public void should_not_be_removable_if_max_idletime_reached_but_ratio_not_and_not_paused()
+        public async Task should_not_be_removable_if_max_idletime_reached_but_ratio_not_and_not_paused()
         {
             GivenGlobalSeedLimits(2.0, 20);
             PrepareClientToReturnCompletedItem(false, ratio: 1.0, seedingTime: 30);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
         }
 
         [Test]
-        public void should_be_removable_and_should_allow_move_files_if_max_idletime_configured_and_paused()
+        public async Task should_be_removable_and_should_allow_move_files_if_max_idletime_configured_and_paused()
         {
             GivenGlobalSeedLimits(2.0, 20);
             PrepareClientToReturnCompletedItem(true, ratio: 1.0, seedingTime: 30);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }

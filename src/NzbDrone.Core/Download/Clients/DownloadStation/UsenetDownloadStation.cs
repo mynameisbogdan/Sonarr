@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -50,19 +53,19 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
 
         public override ProviderMessage Message => new ProviderMessage(_localizationService.GetLocalizedString("DownloadClientDownloadStationProviderMessage"), ProviderMessageType.Warning);
 
-        private IDownloadStationTaskProxy DsTaskProxy => _dsTaskProxySelector.GetProxy(Settings);
+        private async Task<IDownloadStationTaskProxy> GetDsTaskProxy(CancellationToken cancellationToken = default) => await _dsTaskProxySelector.GetProxy(Settings, cancellationToken);
 
-        protected IEnumerable<DownloadStationTask> GetTasks()
+        protected async Task<List<DownloadStationTask>> GetTasks(CancellationToken cancellationToken = default)
         {
-            return DsTaskProxy.GetTasks(Settings).Where(v => v.Type.ToLower() == DownloadStationTaskType.NZB.ToString().ToLower());
+            var tasks = await (await GetDsTaskProxy(cancellationToken)).GetTasks(Settings, cancellationToken);
+
+            return tasks.Where(v => v.Type.ToLower() == DownloadStationTaskType.NZB.ToString().ToLower()).ToList();
         }
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override async IAsyncEnumerable<DownloadClientItem> GetItems([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var nzbTasks = GetTasks();
-            var serialNumber = _serialNumberProvider.GetSerialNumber(Settings);
-
-            var items = new List<DownloadClientItem>();
+            var nzbTasks = await GetTasks(cancellationToken);
+            var serialNumber = await _serialNumberProvider.GetSerialNumber(Settings, cancellationToken);
 
             long totalRemainingSize = 0;
             var globalSpeed = nzbTasks.Where(t => t.Status == DownloadStationTaskStatus.Downloading)
@@ -117,18 +120,16 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
 
                 if (item.Status == DownloadItemStatus.Completed || item.Status == DownloadItemStatus.Failed)
                 {
-                    item.OutputPath = GetOutputPath(outputPath, nzb, serialNumber);
+                    item.OutputPath = await GetOutputPath(outputPath, nzb, serialNumber, cancellationToken);
                 }
 
-                items.Add(item);
+                yield return item;
             }
-
-            return items;
         }
 
-        protected OsPath GetOutputPath(OsPath outputPath, DownloadStationTask task, string serialNumber)
+        protected async Task<OsPath> GetOutputPath(OsPath outputPath, DownloadStationTask task, string serialNumber, CancellationToken cancellationToken = default)
         {
-            var fullPath = _sharedFolderResolver.RemapToFullPath(outputPath, Settings, serialNumber);
+            var fullPath = await _sharedFolderResolver.RemapToFullPath(outputPath, Settings, serialNumber, cancellationToken);
 
             var remotePath = _remotePathMappingService.RemapRemoteToLocal(Settings.Host, fullPath);
 
@@ -137,17 +138,17 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
             return finalPath;
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override async Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
             try
             {
-                var serialNumber = _serialNumberProvider.GetSerialNumber(Settings);
+                var serialNumber = await _serialNumberProvider.GetSerialNumber(Settings, cancellationToken);
 
                 // Download station returns the path without the leading `/`, but the leading
                 // slash is required to get the full path back from download station.
-                var path = new OsPath($"/{GetDownloadDirectory()}");
+                var path = new OsPath($"/{await GetDownloadDirectory(cancellationToken)}");
 
-                var fullPath = _sharedFolderResolver.RemapToFullPath(path, Settings, serialNumber);
+                var fullPath = await _sharedFolderResolver.RemapToFullPath(path, Settings, serialNumber, cancellationToken);
 
                 return new DownloadClientInfo
                 {
@@ -163,24 +164,25 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
             }
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
             if (deleteData)
             {
                 DeleteItemData(item);
             }
 
-            DsTaskProxy.RemoveTask(ParseDownloadId(item.DownloadId), Settings);
+            await (await GetDsTaskProxy(cancellationToken)).RemoveTask(ParseDownloadId(item.DownloadId), Settings, cancellationToken);
             _logger.Debug("{0} removed correctly", item.DownloadId);
         }
 
-        protected override string AddFromNzbFile(RemoteEpisode remoteEpisode, string filename, byte[] fileContent)
+        protected override async Task<string> AddFromNzbFile(RemoteEpisode remoteEpisode, string filename, byte[] fileContent, CancellationToken cancellationToken = default)
         {
-            var hashedSerialNumber = _serialNumberProvider.GetSerialNumber(Settings);
+            var hashedSerialNumber = await _serialNumberProvider.GetSerialNumber(Settings, cancellationToken);
 
-            DsTaskProxy.AddTaskFromData(fileContent, filename, GetDownloadDirectory(), Settings);
+            await (await GetDsTaskProxy(cancellationToken)).AddTaskFromData(fileContent, filename, await GetDownloadDirectory(cancellationToken), Settings, cancellationToken);
 
-            var items = GetTasks().Where(t => t.Additional.Detail["uri"] == filename);
+            var tasks = await GetTasks(cancellationToken);
+            var items = tasks.Where(t => t.Additional.Detail["uri"] == filename);
 
             var item = items.SingleOrDefault();
 
@@ -195,23 +197,23 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
             throw new DownloadClientException("Failed to add NZB task to Download Station");
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
-            failures.AddIfNotNull(TestConnection());
+            failures.AddIfNotNull(await TestConnection(cancellationToken));
             if (failures.HasErrors())
             {
                 return;
             }
 
-            failures.AddIfNotNull(TestOutputPath());
-            failures.AddIfNotNull(TestGetNZB());
+            failures.AddIfNotNull(await TestOutputPath(cancellationToken));
+            failures.AddIfNotNull(await TestGetNZB(cancellationToken));
         }
 
-        protected ValidationFailure TestOutputPath()
+        protected async Task<ValidationFailure> TestOutputPath(CancellationToken cancellationToken = default)
         {
             try
             {
-                var downloadDir = GetDownloadDirectory();
+                var downloadDir = await GetDownloadDirectory(cancellationToken);
 
                 if (downloadDir == null)
                 {
@@ -224,7 +226,7 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
                 var sharedFolder = downloadDir.Split('\\', '/')[0];
                 var fieldName = Settings.TvDirectory.IsNotNullOrWhiteSpace() ? nameof(Settings.TvDirectory) : nameof(Settings.TvCategory);
 
-                var folderInfo = _fileStationProxy.GetInfoFileOrDirectory($"/{downloadDir}", Settings);
+                var folderInfo = await _fileStationProxy.GetInfoFileOrDirectory($"/{downloadDir}", Settings, cancellationToken);
 
                 if (folderInfo.Additional == null)
                 {
@@ -251,18 +253,18 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
                 _logger.Error(ex, ex.Message);
                 return new NzbDroneValidationFailure(string.Empty, ex.Message);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Error testing Usenet Download Station");
                 return new NzbDroneValidationFailure(string.Empty, _localizationService.GetLocalizedString("DownloadClientValidationUnknownException", new Dictionary<string, object> { { "exception", ex.Message } }));
             }
         }
 
-        protected ValidationFailure TestConnection()
+        protected async Task<ValidationFailure> TestConnection(CancellationToken cancellationToken = default)
         {
             try
             {
-                return ValidateVersion();
+                return await ValidateVersion(cancellationToken);
             }
             catch (DownloadClientAuthenticationException ex)
             {
@@ -286,7 +288,7 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
 
                 return new NzbDroneValidationFailure(string.Empty, _localizationService.GetLocalizedString("DownloadClientValidationUnknownException", new Dictionary<string, object> { { "exception", ex.Message } }));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Error testing Torrent Download Station");
 
@@ -297,9 +299,9 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
             }
         }
 
-        protected ValidationFailure ValidateVersion()
+        protected async Task<ValidationFailure> ValidateVersion(CancellationToken cancellationToken = default)
         {
-            var info = DsTaskProxy.GetApiInfo(Settings);
+            var info = await (await GetDsTaskProxy(cancellationToken)).GetApiInfo(Settings, cancellationToken);
 
             _logger.Debug("Download Station api version information: Min {0} - Max {1}", info.MinVersion, info.MaxVersion);
 
@@ -394,14 +396,14 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
             }
         }
 
-        protected ValidationFailure TestGetNZB()
+        protected async Task<ValidationFailure> TestGetNZB(CancellationToken cancellationToken = default)
         {
             try
             {
-                GetItems();
+                await GetItems(cancellationToken).ToListAsync(cancellationToken);
                 return null;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return new NzbDroneValidationFailure(string.Empty, _localizationService.GetLocalizedString("DownloadClientValidationTestNzbs", new Dictionary<string, object> { { "exceptionMessage", ex.Message } }));
             }
@@ -417,23 +419,23 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
             return $"{hashedSerialNumber}:{id}";
         }
 
-        protected string GetDefaultDir()
+        protected async Task<string> GetDefaultDir(CancellationToken cancellationToken = default)
         {
-            var config = _dsInfoProxy.GetConfig(Settings);
+            var config = await _dsInfoProxy.GetConfig(Settings, cancellationToken);
 
             var path = config["default_destination"] as string;
 
             return path;
         }
 
-        protected string GetDownloadDirectory()
+        protected async Task<string> GetDownloadDirectory(CancellationToken cancellationToken = default)
         {
             if (Settings.TvDirectory.IsNotNullOrWhiteSpace())
             {
                 return Settings.TvDirectory.TrimStart('/');
             }
 
-            var destDir = GetDefaultDir();
+            var destDir = await GetDefaultDir(cancellationToken);
 
             if (destDir.IsNotNullOrWhiteSpace() && Settings.TvCategory.IsNotNullOrWhiteSpace())
             {

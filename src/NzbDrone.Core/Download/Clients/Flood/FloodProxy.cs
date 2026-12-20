@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Extensions;
@@ -13,14 +15,14 @@ namespace NzbDrone.Core.Download.Clients.Flood
 {
     public interface IFloodProxy
     {
-        void AuthVerify(FloodSettings settings);
-        void AddTorrentByUrl(string url, IEnumerable<string> tags, FloodSettings settings);
-        void AddTorrentByFile(string file, IEnumerable<string> tags, FloodSettings settings);
-        void DeleteTorrent(string hash, bool deleteData, FloodSettings settings);
-        Dictionary<string, Torrent> GetTorrents(FloodSettings settings);
-        List<string> GetTorrentContentPaths(string hash, FloodSettings settings);
-        void SetTorrentsTags(string hash, IEnumerable<string> tags, FloodSettings settings);
-        FloodClientSettings GetClientSettings(FloodSettings settings);
+        Task AuthVerify(FloodSettings settings, CancellationToken cancellationToken = default);
+        Task AddTorrentByUrl(string url, IEnumerable<string> tags, FloodSettings settings, CancellationToken cancellationToken = default);
+        Task AddTorrentByFile(string file, IEnumerable<string> tags, FloodSettings settings, CancellationToken cancellationToken = default);
+        Task DeleteTorrent(string hash, bool deleteData, FloodSettings settings, CancellationToken cancellationToken = default);
+        Task<Dictionary<string, Torrent>> GetTorrents(FloodSettings settings, CancellationToken cancellationToken = default);
+        Task<List<string>> GetTorrentContentPaths(string hash, FloodSettings settings, CancellationToken cancellationToken = default);
+        Task SetTorrentsTags(string hash, IEnumerable<string> tags, FloodSettings settings, CancellationToken cancellationToken = default);
+        Task<FloodClientSettings> GetClientSettings(FloodSettings settings, CancellationToken cancellationToken = default);
     }
 
     public class FloodProxy : IFloodProxy
@@ -46,7 +48,7 @@ namespace NzbDrone.Core.Download.Clients.Flood
             return $"{BuildUrl(settings)}:{settings.Username}";
         }
 
-        private HttpRequestBuilder BuildRequest(FloodSettings settings)
+        private async Task<HttpRequestBuilder> BuildRequest(FloodSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = new HttpRequestBuilder(HttpUri.CombinePath(BuildUrl(settings), "/api"))
             {
@@ -55,16 +57,16 @@ namespace NzbDrone.Core.Download.Clients.Flood
             };
 
             requestBuilder.Headers.ContentType = "application/json";
-            requestBuilder.SetCookies(AuthAuthenticate(requestBuilder, settings));
+            requestBuilder.SetCookies(await AuthAuthenticate(requestBuilder, settings, cancellationToken: cancellationToken));
 
             return requestBuilder;
         }
 
-        private HttpResponse HandleRequest(HttpRequest request, FloodSettings settings)
+        private async Task<HttpResponse> HandleRequest(HttpRequest request, FloodSettings settings, CancellationToken cancellationToken = default)
         {
             try
             {
-                return _httpClient.Execute(request);
+                return await _httpClient.ExecuteAsync(request, cancellationToken);
             }
             catch (HttpException ex)
             {
@@ -83,7 +85,7 @@ namespace NzbDrone.Core.Download.Clients.Flood
             }
         }
 
-        private Dictionary<string, string> AuthAuthenticate(HttpRequestBuilder requestBuilder, FloodSettings settings, bool force = false)
+        private async Task<Dictionary<string, string>> AuthAuthenticate(HttpRequestBuilder requestBuilder, FloodSettings settings, bool force = false, CancellationToken cancellationToken = default)
         {
             var cachedCookies = _authCookieCache.Find(BuildCachedCookieKey(settings));
 
@@ -98,7 +100,7 @@ namespace NzbDrone.Core.Download.Clients.Flood
                 };
                 authenticateRequest.SetContent(body.ToJson());
 
-                var response = HandleRequest(authenticateRequest, settings);
+                var response = await HandleRequest(authenticateRequest, settings, cancellationToken);
                 cachedCookies = response.GetCookies();
                 _authCookieCache.Set(BuildCachedCookieKey(settings), cachedCookies);
             }
@@ -106,18 +108,18 @@ namespace NzbDrone.Core.Download.Clients.Flood
             return cachedCookies;
         }
 
-        public void AuthVerify(FloodSettings settings)
+        public async Task AuthVerify(FloodSettings settings, CancellationToken cancellationToken = default)
         {
-            var verifyRequest = BuildRequest(settings).Resource("/auth/verify").Build();
+            var verifyRequest = (await BuildRequest(settings, cancellationToken)).Resource("/auth/verify").Build();
 
             verifyRequest.Method = HttpMethod.Get;
 
-            HandleRequest(verifyRequest, settings);
+            await HandleRequest(verifyRequest, settings, cancellationToken);
         }
 
-        public void AddTorrentByFile(string file, IEnumerable<string> tags, FloodSettings settings)
+        public async Task AddTorrentByFile(string file, IEnumerable<string> tags, FloodSettings settings, CancellationToken cancellationToken = default)
         {
-            var addRequest = BuildRequest(settings).Resource("/torrents/add-files").Post().Build();
+            var addRequest = (await BuildRequest(settings, cancellationToken)).Resource("/torrents/add-files").Post().Build();
 
             var body = new Dictionary<string, object>
             {
@@ -137,12 +139,12 @@ namespace NzbDrone.Core.Download.Clients.Flood
 
             addRequest.SetContent(body.ToJson());
 
-            HandleRequest(addRequest, settings);
+            await HandleRequest(addRequest, settings, cancellationToken);
         }
 
-        public void AddTorrentByUrl(string url, IEnumerable<string> tags, FloodSettings settings)
+        public async Task AddTorrentByUrl(string url, IEnumerable<string> tags, FloodSettings settings, CancellationToken cancellationToken = default)
         {
-            var addRequest = BuildRequest(settings).Resource("/torrents/add-urls").Post().Build();
+            var addRequest = (await BuildRequest(settings, cancellationToken)).Resource("/torrents/add-urls").Post().Build();
 
             var body = new Dictionary<string, object>
             {
@@ -162,12 +164,12 @@ namespace NzbDrone.Core.Download.Clients.Flood
 
             addRequest.SetContent(body.ToJson());
 
-            HandleRequest(addRequest, settings);
+            await HandleRequest(addRequest, settings, cancellationToken);
         }
 
-        public void DeleteTorrent(string hash, bool deleteData, FloodSettings settings)
+        public async Task DeleteTorrent(string hash, bool deleteData, FloodSettings settings, CancellationToken cancellationToken = default)
         {
-            var deleteRequest = BuildRequest(settings).Resource("/torrents/delete").Post().Build();
+            var deleteRequest = (await BuildRequest(settings, cancellationToken)).Resource("/torrents/delete").Post().Build();
 
             var body = new Dictionary<string, object>
             {
@@ -176,30 +178,32 @@ namespace NzbDrone.Core.Download.Clients.Flood
             };
             deleteRequest.SetContent(body.ToJson());
 
-            HandleRequest(deleteRequest, settings);
+            await HandleRequest(deleteRequest, settings, cancellationToken);
         }
 
-        public Dictionary<string, Torrent> GetTorrents(FloodSettings settings)
+        public async Task<Dictionary<string, Torrent>> GetTorrents(FloodSettings settings, CancellationToken cancellationToken = default)
         {
-            var getTorrentsRequest = BuildRequest(settings).Resource("/torrents").Build();
-
+            var getTorrentsRequest = (await BuildRequest(settings, cancellationToken)).Resource("/torrents").Build();
             getTorrentsRequest.Method = HttpMethod.Get;
 
-            return Json.Deserialize<TorrentListSummary>(HandleRequest(getTorrentsRequest, settings).Content).Torrents;
+            var response = await HandleRequest(getTorrentsRequest, settings, cancellationToken);
+
+            return Json.Deserialize<TorrentListSummary>(response.Content).Torrents;
         }
 
-        public List<string> GetTorrentContentPaths(string hash, FloodSettings settings)
+        public async Task<List<string>> GetTorrentContentPaths(string hash, FloodSettings settings, CancellationToken cancellationToken = default)
         {
-            var contentsRequest = BuildRequest(settings).Resource($"/torrents/{hash}/contents").Build();
-
+            var contentsRequest = (await BuildRequest(settings, cancellationToken)).Resource($"/torrents/{hash}/contents").Build();
             contentsRequest.Method = HttpMethod.Get;
 
-            return Json.Deserialize<List<TorrentContent>>(HandleRequest(contentsRequest, settings).Content).ConvertAll(content => content.Path);
+            var response = await HandleRequest(contentsRequest, settings, cancellationToken);
+
+            return Json.Deserialize<List<TorrentContent>>(response.Content).ConvertAll(content => content.Path);
         }
 
-        public void SetTorrentsTags(string hash, IEnumerable<string> tags, FloodSettings settings)
+        public async Task SetTorrentsTags(string hash, IEnumerable<string> tags, FloodSettings settings, CancellationToken cancellationToken = default)
         {
-            var tagsRequest = BuildRequest(settings).Resource("/torrents/tags").Build();
+            var tagsRequest = (await BuildRequest(settings, cancellationToken)).Resource("/torrents/tags").Build();
 
             tagsRequest.Method = HttpMethod.Patch;
 
@@ -210,16 +214,17 @@ namespace NzbDrone.Core.Download.Clients.Flood
             };
             tagsRequest.SetContent(body.ToJson());
 
-            HandleRequest(tagsRequest, settings);
+            await HandleRequest(tagsRequest, settings, cancellationToken);
         }
 
-        public FloodClientSettings GetClientSettings(FloodSettings settings)
+        public async Task<FloodClientSettings> GetClientSettings(FloodSettings settings, CancellationToken cancellationToken = default)
         {
-            var contentsRequest = BuildRequest(settings).Resource($"/client/settings").Build();
-
+            var contentsRequest = (await BuildRequest(settings, cancellationToken)).Resource($"/client/settings").Build();
             contentsRequest.Method = HttpMethod.Get;
 
-            return Json.Deserialize<FloodClientSettings>(HandleRequest(contentsRequest, settings).Content);
+            var response = await HandleRequest(contentsRequest, settings, cancellationToken);
+
+            return Json.Deserialize<FloodClientSettings>(response.Content);
         }
     }
 }

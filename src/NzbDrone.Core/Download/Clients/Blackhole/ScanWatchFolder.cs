@@ -168,7 +168,7 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
             {
                 data.Append(_diskProvider.FolderGetLastWrite(folder).ToBinary());
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Trace(ex, "Ignored hashing error during scan for {0}", folder);
             }
@@ -191,7 +191,7 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
                 data.Append(_diskProvider.FileGetLastWrite(file).ToBinary());
                 data.Append(_diskProvider.GetFileSize(file));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Trace(ex, "Ignored hashing error during scan for {0}", file);
             }

@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Disk;
@@ -8,7 +10,7 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
 {
     public interface ISharedFolderResolver
     {
-        OsPath RemapToFullPath(OsPath sharedFolderPath, DownloadStationSettings settings, string serialNumber);
+        Task<OsPath> RemapToFullPath(OsPath sharedFolderPath, DownloadStationSettings settings, string serialNumber, CancellationToken cancellationToken = default);
     }
 
     public class SharedFolderResolver : ISharedFolderResolver
@@ -27,13 +29,13 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
             _logger = logger;
         }
 
-        private SharedFolderMapping GetPhysicalPath(OsPath sharedFolder, DownloadStationSettings settings)
+        private async Task<SharedFolderMapping> GetPhysicalPath(OsPath sharedFolder, DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
             try
             {
-                return _proxy.GetSharedFolderMapping(sharedFolder.FullPath, settings);
+                return await _proxy.GetSharedFolderMapping(sharedFolder.FullPath, settings, cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Warn(ex, "Failed to get shared folder {0} from Disk Station {1}:{2}", sharedFolder, settings.Host, settings.Port);
 
@@ -41,12 +43,12 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
             }
         }
 
-        public OsPath RemapToFullPath(OsPath sharedFolderPath, DownloadStationSettings settings, string serialNumber)
+        public async Task<OsPath> RemapToFullPath(OsPath sharedFolderPath, DownloadStationSettings settings, string serialNumber, CancellationToken cancellationToken = default)
         {
             var index = sharedFolderPath.FullPath.IndexOf('/', 1);
             var sharedFolder = index == -1 ? sharedFolderPath : new OsPath(sharedFolderPath.FullPath.Substring(0, index));
 
-            var mapping = _cache.Get($"{serialNumber}:{sharedFolder}", () => GetPhysicalPath(sharedFolder, settings), TimeSpan.FromHours(1));
+            var mapping = await _cache.GetAsync($"{serialNumber}:{sharedFolder}", token => GetPhysicalPath(sharedFolder, settings, token), TimeSpan.FromHours(1), cancellationToken);
 
             var fullPath = mapping.PhysicalPath + (sharedFolderPath - mapping.SharedFolder);
 

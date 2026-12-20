@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Http;
 using NzbDrone.Common.Serializer;
@@ -9,11 +11,11 @@ namespace NzbDrone.Core.Download.Clients.Tribler
 {
     public interface ITriblerDownloadClientProxy
     {
-        List<Download> GetDownloads(TriblerDownloadSettings settings);
-        List<File> GetDownloadFiles(TriblerDownloadSettings settings, Download downloadItem);
-        TriblerSettingsResponse GetConfig(TriblerDownloadSettings settings);
-        void RemoveDownload(TriblerDownloadSettings settings, DownloadClientItem item, bool deleteData);
-        string AddFromMagnetLink(TriblerDownloadSettings settings, AddDownloadRequest downloadRequest);
+        Task<List<Download>> GetDownloads(TriblerDownloadSettings settings, CancellationToken cancellationToken = default);
+        Task<List<File>> GetDownloadFiles(TriblerDownloadSettings settings, Download downloadItem, CancellationToken cancellationToken = default);
+        Task<TriblerSettingsResponse> GetConfig(TriblerDownloadSettings settings, CancellationToken cancellationToken = default);
+        Task RemoveDownload(TriblerDownloadSettings settings, DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default);
+        Task<string> AddFromMagnetLink(TriblerDownloadSettings settings, AddDownloadRequest downloadRequest, CancellationToken cancellationToken = default);
     }
 
     public class TriblerDownloadClientProxy : ITriblerDownloadClientProxy
@@ -41,13 +43,13 @@ namespace NzbDrone.Core.Download.Clients.Tribler
             return requestBuilder;
         }
 
-        private T ProcessRequest<T>(HttpRequestBuilder requestBuilder)
+        private async Task<T> ProcessRequest<T>(HttpRequestBuilder requestBuilder, CancellationToken cancellationToken = default)
             where T : new()
         {
-            return ProcessRequest<T>(requestBuilder.Build());
+            return await ProcessRequest<T>(requestBuilder.Build(), cancellationToken);
         }
 
-        private T ProcessRequest<T>(HttpRequest requestBuilder)
+        private async Task<T> ProcessRequest<T>(HttpRequest requestBuilder, CancellationToken cancellationToken = default)
             where T : new()
         {
             var httpRequest = requestBuilder;
@@ -56,7 +58,7 @@ namespace NzbDrone.Core.Download.Clients.Tribler
 
             try
             {
-                var response = _httpClient.Execute(httpRequest);
+                var response = await _httpClient.ExecuteAsync(httpRequest, cancellationToken);
                 return Json.Deserialize<T>(response.Content);
             }
             catch (HttpException ex)
@@ -70,26 +72,27 @@ namespace NzbDrone.Core.Download.Clients.Tribler
             }
         }
 
-        public TriblerSettingsResponse GetConfig(TriblerDownloadSettings settings)
+        public async Task<TriblerSettingsResponse> GetConfig(TriblerDownloadSettings settings, CancellationToken cancellationToken = default)
         {
             var configRequest = GetRequestBuilder(settings, "api/settings");
-            return ProcessRequest<TriblerSettingsResponse>(configRequest);
+            return await ProcessRequest<TriblerSettingsResponse>(configRequest, cancellationToken);
         }
 
-        public List<File> GetDownloadFiles(TriblerDownloadSettings settings, Download downloadItem)
+        public async Task<List<File>> GetDownloadFiles(TriblerDownloadSettings settings, Download downloadItem, CancellationToken cancellationToken = default)
         {
             var filesRequest = GetRequestBuilder(settings, "api/downloads/" + downloadItem.Infohash + "/files");
-            return ProcessRequest<GetFilesResponse>(filesRequest).Files;
+            var response = await ProcessRequest<GetFilesResponse>(filesRequest, cancellationToken);
+            return response.Files;
         }
 
-        public List<Download> GetDownloads(TriblerDownloadSettings settings)
+        public async Task<List<Download>> GetDownloads(TriblerDownloadSettings settings, CancellationToken cancellationToken = default)
         {
             var downloadRequest = GetRequestBuilder(settings, "api/downloads");
-            var downloads = ProcessRequest<DownloadsResponse>(downloadRequest);
+            var downloads = await ProcessRequest<DownloadsResponse>(downloadRequest, cancellationToken);
             return downloads.Downloads;
         }
 
-        public void RemoveDownload(TriblerDownloadSettings settings, DownloadClientItem item, bool deleteData)
+        public async Task RemoveDownload(TriblerDownloadSettings settings, DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
             var deleteDownloadRequestObject = new RemoveDownloadRequest
             {
@@ -102,10 +105,10 @@ namespace NzbDrone.Core.Download.Clients.Tribler
             var deleteRequest = deleteRequestBuilder.Build();
             deleteRequest.SetContent(Json.ToJson(deleteDownloadRequestObject));
 
-            ProcessRequest<DeleteDownloadResponse>(deleteRequest);
+            await ProcessRequest<DeleteDownloadResponse>(deleteRequest, cancellationToken);
         }
 
-        public string AddFromMagnetLink(TriblerDownloadSettings settings, AddDownloadRequest downloadRequest)
+        public async Task<string> AddFromMagnetLink(TriblerDownloadSettings settings, AddDownloadRequest downloadRequest, CancellationToken cancellationToken = default)
         {
             var addDownloadRequestBuilder = GetRequestBuilder(settings, "api/downloads");
             addDownloadRequestBuilder.Method = HttpMethod.Put;
@@ -113,7 +116,8 @@ namespace NzbDrone.Core.Download.Clients.Tribler
             var addDownloadRequest = addDownloadRequestBuilder.Build();
             addDownloadRequest.SetContent(Json.ToJson(downloadRequest));
 
-            return ProcessRequest<AddDownloadResponse>(addDownloadRequest).Infohash;
+            var response = await ProcessRequest<AddDownloadResponse>(addDownloadRequest, cancellationToken);
+            return response.Infohash;
         }
     }
 }

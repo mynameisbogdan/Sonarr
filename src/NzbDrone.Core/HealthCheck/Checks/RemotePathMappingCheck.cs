@@ -60,7 +60,7 @@ namespace NzbDrone.Core.HealthCheck.Checks
             {
                 try
                 {
-                    var status = client.GetStatus();
+                    var status = client.GetStatus().GetAwaiter().GetResult();
                     var folders = status.OutputRootFolders;
 
                     foreach (var folder in folders)
@@ -236,8 +236,8 @@ namespace NzbDrone.Core.HealthCheck.Checks
 
                 try
                 {
-                    var status = client.GetStatus();
-                    var dlpath = client?.GetItems().FirstOrDefault(x => x.DownloadId == failureMessage.DownloadId)?.OutputPath.FullPath;
+                    var status = client.GetStatus().GetAwaiter().GetResult();
+                    var dlpath = client?.GetItems().ToListAsync().GetAwaiter().GetResult().FirstOrDefault(x => x.DownloadId == failureMessage.DownloadId)?.OutputPath.FullPath;
 
                     // If dlpath is null then there's not much useful we can report. Give a generic message so
                     // that the user realises something is wrong.

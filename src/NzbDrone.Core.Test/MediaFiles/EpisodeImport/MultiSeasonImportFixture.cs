@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
@@ -138,8 +140,8 @@ namespace NzbDrone.Core.Test.MediaFiles.EpisodeImport
                   .Returns<string, IEnumerable<string>, bool>((_, f, _) => f.ToList());
 
             Mocker.GetMock<IProvideImportItemService>()
-                  .Setup(s => s.ProvideImportItem(It.IsAny<DownloadClientItem>(), It.IsAny<DownloadClientItem>()))
-                  .Returns<DownloadClientItem, DownloadClientItem>((i, _) => i);
+                  .Setup(s => s.ProvideImportItem(It.IsAny<DownloadClientItem>(), It.IsAny<DownloadClientItem>(), It.IsAny<CancellationToken>()))
+                  .ReturnsAsync((DownloadClientItem i, DownloadClientItem _, CancellationToken _) => i);
 
             Mocker.SetConstant<IParsingService>(Mocker.Resolve<ParsingService>());
 
@@ -168,9 +170,9 @@ namespace NzbDrone.Core.Test.MediaFiles.EpisodeImport
         }
 
         [Test]
-        public void should_import_every_season_of_a_completed_multi_season_download()
+        public async Task should_import_every_season_of_a_completed_multi_season_download()
         {
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             Mocker.GetMock<IUpgradeMediaFiles>()
                   .Verify(s => s.UpgradeEpisodeFile(It.IsAny<EpisodeFile>(), It.IsAny<LocalEpisode>(), It.IsAny<bool>()), Times.Exactly(6));
@@ -179,12 +181,12 @@ namespace NzbDrone.Core.Test.MediaFiles.EpisodeImport
         }
 
         [Test]
-        public void should_not_import_file_without_season_from_multi_season_download()
+        public async Task should_not_import_file_without_season_from_multi_season_download()
         {
             var badFile = Path.Combine(_root, "Friends.E02.1080p.BluRay.x264-GRP.mkv");
             _files.Add(badFile);
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             Mocker.GetMock<IUpgradeMediaFiles>()
                   .Verify(s => s.UpgradeEpisodeFile(It.IsAny<EpisodeFile>(), It.Is<LocalEpisode>(l => l.Path == badFile), It.IsAny<bool>()), Times.Never());
@@ -194,12 +196,12 @@ namespace NzbDrone.Core.Test.MediaFiles.EpisodeImport
         }
 
         [Test]
-        public void should_report_file_without_season_when_its_episodes_are_missing_from_multi_season_download()
+        public async Task should_report_file_without_season_when_its_episodes_are_missing_from_multi_season_download()
         {
             _files.RemoveAll(f => f.Contains("S03E02"));
             _files.Add(Path.Combine(_root, "Friends.E02.1080p.BluRay.x264-GRP.mkv"));
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             _trackedDownload.State.Should().Be(TrackedDownloadState.ImportBlocked);
 
@@ -210,12 +212,12 @@ namespace NzbDrone.Core.Test.MediaFiles.EpisodeImport
         }
 
         [Test]
-        public void should_import_available_seasons_when_download_lists_more_seasons_than_series_has()
+        public async Task should_import_available_seasons_when_download_lists_more_seasons_than_series_has()
         {
             _trackedDownload.DownloadItem.Title = "Friends.S01-S05.1080p.BluRay.x264-GRP";
             _trackedDownload.RemoteEpisode.ParsedEpisodeInfo = Parser.Parser.ParseTitle(_trackedDownload.DownloadItem.Title);
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             Mocker.GetMock<IUpgradeMediaFiles>()
                   .Verify(s => s.UpgradeEpisodeFile(It.IsAny<EpisodeFile>(), It.IsAny<LocalEpisode>(), It.IsAny<bool>()), Times.Exactly(6));
@@ -224,7 +226,7 @@ namespace NzbDrone.Core.Test.MediaFiles.EpisodeImport
         }
 
         [Test]
-        public void should_not_replace_better_existing_files_from_multi_season_download()
+        public async Task should_not_replace_better_existing_files_from_multi_season_download()
         {
             foreach (var episode in _episodes.Where(e => e.SeasonNumber == 1))
             {
@@ -232,7 +234,7 @@ namespace NzbDrone.Core.Test.MediaFiles.EpisodeImport
                 episode.EpisodeFile = new LazyLoaded<EpisodeFile>(new EpisodeFile { Id = episode.Id, Quality = new QualityModel(Quality.Bluray2160p) });
             }
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             Mocker.GetMock<IUpgradeMediaFiles>()
                   .Verify(s => s.UpgradeEpisodeFile(It.IsAny<EpisodeFile>(), It.Is<LocalEpisode>(l => l.Episodes.Any(e => e.SeasonNumber == 1)), It.IsAny<bool>()), Times.Never());

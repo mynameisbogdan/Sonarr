@@ -1,7 +1,8 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Extensions;
@@ -17,14 +18,14 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
         {
         }
 
-        public bool IsApiSupported(DownloadStationSettings settings)
+        public async Task<bool> IsApiSupported(DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            return GetApiInfo(settings) != null;
+            return await GetApiInfo(settings, cancellationToken) != null;
         }
 
-        public void AddTaskFromData(byte[] data, string filename, string downloadDirectory, DownloadStationSettings settings)
+        public async Task AddTaskFromData(byte[] data, string filename, string downloadDirectory, DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            var requestBuilder = BuildRequest(settings, "create", 2, HttpMethod.Post);
+            var requestBuilder = await BuildRequest(settings, "create", 2, HttpMethod.Post, cancellationToken);
 
             requestBuilder.AddFormParameter("type", "\"file\"");
             requestBuilder.AddFormParameter("file", "[\"fileData\"]");
@@ -37,12 +38,12 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
 
             requestBuilder.AddFormUpload("fileData", filename, data);
 
-            ProcessRequest<object>(requestBuilder, $"add task from data {filename}", settings);
+            await ProcessRequest<object>(requestBuilder, $"add task from data {filename}", settings, cancellationToken);
         }
 
-        public void AddTaskFromUrl(string url, string downloadDirectory, DownloadStationSettings settings)
+        public async Task AddTaskFromUrl(string url, string downloadDirectory, DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            var requestBuilder = BuildRequest(settings, "create", 2);
+            var requestBuilder = await BuildRequest(settings, "create", 2, cancellationToken: cancellationToken);
 
             requestBuilder.AddQueryParam("type", "url");
             requestBuilder.AddQueryParam("url", url);
@@ -53,24 +54,24 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
                 requestBuilder.AddQueryParam("destination", downloadDirectory);
             }
 
-            ProcessRequest<object>(requestBuilder, $"add task from url {url}", settings);
+            await ProcessRequest<object>(requestBuilder, $"add task from url {url}", settings, cancellationToken);
         }
 
-        public IEnumerable<DownloadStationTask> GetTasks(DownloadStationSettings settings)
+        public async Task<List<DownloadStationTask>> GetTasks(DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
             try
             {
                 var result = new List<DownloadStationTask>();
 
-                var requestBuilder = BuildRequest(settings, "list", 1);
+                var requestBuilder = await BuildRequest(settings, "list", 1, cancellationToken: cancellationToken);
                 requestBuilder.AddQueryParam("additional", "detail");
 
-                var response = ProcessRequest<DownloadStation2TaskInfoResponse>(requestBuilder, "get tasks with additional detail", settings);
+                var response = await ProcessRequest<DownloadStation2TaskInfoResponse>(requestBuilder, "get tasks with additional detail", settings, cancellationToken);
 
                 if (response.Success && response.Data.Total > 0)
                 {
                     requestBuilder.AddQueryParam("additional", "transfer");
-                    var responseTransfer = ProcessRequest<DownloadStation2TaskInfoResponse>(requestBuilder, "get tasks with additional transfer", settings);
+                    var responseTransfer = await ProcessRequest<DownloadStation2TaskInfoResponse>(requestBuilder, "get tasks with additional transfer", settings, cancellationToken);
 
                     if (responseTransfer.Success)
                     {
@@ -103,17 +104,17 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
             catch (DownloadClientException e)
             {
                 _logger.Error(e);
-                return Array.Empty<DownloadStationTask>();
+                return [];
             }
         }
 
-        public void RemoveTask(string downloadId, DownloadStationSettings settings)
+        public async Task RemoveTask(string downloadId, DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            var requestBuilder = BuildRequest(settings, "delete", 2);
+            var requestBuilder = await BuildRequest(settings, "delete", 2, cancellationToken: cancellationToken);
             requestBuilder.AddQueryParam("id", downloadId);
             requestBuilder.AddQueryParam("force_complete", "false");
 
-            ProcessRequest<object>(requestBuilder, $"remove item {downloadId}", settings);
+            await ProcessRequest<object>(requestBuilder, $"remove item {downloadId}", settings, cancellationToken);
         }
     }
 }

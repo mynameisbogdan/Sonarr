@@ -107,7 +107,7 @@ namespace NzbDrone.Core.Download
                     _logger.Trace(ex, "Release rejected by download client: {0}", downloadClient.Definition.Name);
                     triedClients.Add(downloadClient.Definition.Id);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     // Rethrow specific exceptions that should not trigger a fallback
                     if (ex is ReleaseDownloadException or InvalidNzbException or OperationCanceledException)

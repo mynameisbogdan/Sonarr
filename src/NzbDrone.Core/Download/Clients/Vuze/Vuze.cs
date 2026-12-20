@@ -1,3 +1,5 @@
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -16,7 +18,6 @@ namespace NzbDrone.Core.Download.Clients.Vuze
         private const int MINIMUM_SUPPORTED_PROTOCOL_VERSION = 14;
 
         public override string Name => "Vuze";
-        public override bool SupportsLabels => false;
 
         public Vuze(ITransmissionProxy proxy,
                     ITorrentFileInfoReader torrentFileInfoReader,
@@ -31,9 +32,11 @@ namespace NzbDrone.Core.Download.Clients.Vuze
         {
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override Task<bool> HasLabelsSupport(CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
-            _proxy.RemoveTorrent(item.DownloadId, deleteData, Settings);
+            await _proxy.RemoveTorrent(item.DownloadId, deleteData, Settings, cancellationToken);
         }
 
         protected override OsPath GetOutputPath(OsPath outputPath, TransmissionTorrent torrent)
@@ -55,9 +58,9 @@ namespace NzbDrone.Core.Download.Clients.Vuze
             return outputPath;
         }
 
-        protected override ValidationFailure ValidateVersion()
+        protected override async Task<ValidationFailure> ValidateVersion(CancellationToken cancellationToken = default)
         {
-            var versionString = _proxy.GetProtocolVersion(Settings);
+            var versionString = await _proxy.GetProtocolVersion(Settings, cancellationToken);
 
             _logger.Debug("Vuze protocol version information: {0}", versionString);
 

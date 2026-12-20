@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
@@ -40,16 +41,16 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
                   .Returns("CBC2F069FE8BB2F544EAE707D75BCD3DE9DCF951");
 
             Mocker.GetMock<IHttpClient>()
-                  .Setup(s => s.Get(It.IsAny<HttpRequest>()))
-                  .Returns<HttpRequest>(r => new HttpResponse(r, new HttpHeader(), Array.Empty<byte>()));
+                  .Setup(s => s.GetAsync(It.IsAny<HttpRequest>(), It.IsAny<CancellationToken>()))
+                  .ReturnsAsync((HttpRequest r, CancellationToken _) => new HttpResponse(r, new HttpHeader(), Array.Empty<byte>()));
 
             Mocker.GetMock<IQBittorrentProxy>()
                   .Setup(s => s.GetConfig(It.IsAny<QBittorrentSettings>()))
-                  .Returns(new QBittorrentPreferences() { DhtEnabled = true });
+                  .ReturnsAsync(new QBittorrentPreferences() { DhtEnabled = true });
 
             Mocker.GetMock<IQBittorrentProxySelector>()
                   .Setup(s => s.GetProxy(It.IsAny<QBittorrentSettings>(), It.IsAny<bool>()))
-                  .Returns(Mocker.GetMock<IQBittorrentProxy>().Object);
+                  .ReturnsAsync(Mocker.GetMock<IQBittorrentProxy>().Object);
         }
 
         protected void GivenRedirectToMagnet()
@@ -58,8 +59,8 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             httpHeader["Location"] = "magnet:?xt=urn:btih:ZPBPA2P6ROZPKRHK44D5OW6NHXU5Z6KR&tr=udp";
 
             Mocker.GetMock<IHttpClient>()
-                  .Setup(s => s.Get(It.IsAny<HttpRequest>()))
-                  .Returns<HttpRequest>(r => new HttpResponse(r, httpHeader, Array.Empty<byte>(), System.Net.HttpStatusCode.SeeOther));
+                  .Setup(s => s.GetAsync(It.IsAny<HttpRequest>(), It.IsAny<CancellationToken>()))
+                  .ReturnsAsync((HttpRequest r, CancellationToken _) => new HttpResponse(r, httpHeader, Array.Empty<byte>(), System.Net.HttpStatusCode.SeeOther));
         }
 
         protected void GivenRedirectToTorrent()
@@ -68,8 +69,8 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             httpHeader["Location"] = "http://test.sonarr.tv/not-a-real-torrent.torrent";
 
             Mocker.GetMock<IHttpClient>()
-                  .Setup(s => s.Get(It.Is<HttpRequest>(h => h.Url.FullUri == _downloadUrl)))
-                  .Returns<HttpRequest>(r => new HttpResponse(r, httpHeader, Array.Empty<byte>(), System.Net.HttpStatusCode.Found));
+                  .Setup(s => s.GetAsync(It.Is<HttpRequest>(h => h.Url.FullUri == _downloadUrl), It.IsAny<CancellationToken>()))
+                  .ReturnsAsync((HttpRequest r, CancellationToken _) => new HttpResponse(r, httpHeader, Array.Empty<byte>(), System.Net.HttpStatusCode.Found));
         }
 
         protected void GivenFailedDownload()
@@ -114,7 +115,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
         {
             Mocker.GetMock<IQBittorrentProxy>()
                   .Setup(s => s.GetConfig(It.IsAny<QBittorrentSettings>()))
-                  .Returns(new QBittorrentPreferences
+                  .ReturnsAsync(new QBittorrentPreferences
                   {
                       MaxRatioAction = maxRatioAction,
                       MaxRatio = maxRatio,
@@ -135,40 +136,40 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
 
             Mocker.GetMock<IQBittorrentProxy>()
                 .Setup(s => s.GetTorrents(It.IsAny<QBittorrentSettings>()))
-                .Returns(torrents);
+                .ReturnsAsync(torrents);
 
             foreach (var torrent in torrents)
             {
                 Mocker.GetMock<IQBittorrentProxy>()
                     .Setup(s => s.GetTorrentProperties(torrent.Hash.ToLower(), It.IsAny<QBittorrentSettings>()))
-                    .Returns(new QBittorrentTorrentProperties { SavePath = torrent.SavePath });
+                    .ReturnsAsync(new QBittorrentTorrentProperties { SavePath = torrent.SavePath });
 
                 Mocker.GetMock<IQBittorrentProxy>()
                     .Setup(s => s.GetTorrentFiles(torrent.Hash.ToLower(), It.IsAny<QBittorrentSettings>()))
-                    .Returns(new List<QBittorrentTorrentFile> { new QBittorrentTorrentFile { Name = torrent.Name } });
+                    .ReturnsAsync(new List<QBittorrentTorrentFile> { new QBittorrentTorrentFile { Name = torrent.Name } });
             }
 
             Mocker.GetMock<IQBittorrentProxy>()
-                .Setup(s => s.IsTorrentLoaded(It.IsAny<string>(), It.IsAny<QBittorrentSettings>()))
-                .Returns<string, QBittorrentSettings>((hash, s) => torrents.Any(v => v.Hash.ToLower() == hash));
+                .Setup(s => s.IsTorrentLoaded(It.IsAny<string>(), It.IsAny<QBittorrentSettings>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string hash, QBittorrentSettings _, CancellationToken _) => torrents.Any(v => v.Hash.ToLower() == hash));
         }
 
         private void GivenTorrentFiles(string hash, List<QBittorrentTorrentFile> files)
         {
             Mocker.GetMock<IQBittorrentProxy>()
                 .Setup(s => s.GetTorrentFiles(hash.ToLower(), It.IsAny<QBittorrentSettings>()))
-                .Returns(files);
+                .ReturnsAsync(files);
         }
 
         private void GivenApiVersion(Version version)
         {
             Mocker.GetMock<IQBittorrentProxy>()
                 .Setup(v => v.GetApiVersion(It.IsAny<QBittorrentSettings>()))
-                .Returns(version);
+                .ReturnsAsync(version);
         }
 
         [Test]
-        public void error_item_should_have_required_properties()
+        public async Task error_item_should_have_required_properties()
         {
             var torrent = new QBittorrentTorrent
             {
@@ -183,13 +184,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             };
             GivenTorrents(new List<QBittorrentTorrent> { torrent });
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyWarning(item);
         }
 
         [TestCase("pausedDL")]
         [TestCase("stoppedDL")]
-        public void paused_item_should_have_required_properties(string state)
+        public async Task paused_item_should_have_required_properties(string state)
         {
             var torrent = new QBittorrentTorrent
             {
@@ -204,7 +205,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             };
             GivenTorrents(new List<QBittorrentTorrent> { torrent });
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyPaused(item);
             item.RemainingTime.Should().NotHaveValue();
         }
@@ -215,7 +216,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
         [TestCase("uploading")]
         [TestCase("stalledUP")]
         [TestCase("forcedUP")]
-        public void completed_item_should_have_required_properties(string state)
+        public async Task completed_item_should_have_required_properties(string state)
         {
             var torrent = new QBittorrentTorrent
             {
@@ -230,7 +231,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             };
             GivenTorrents(new List<QBittorrentTorrent> { torrent });
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyCompleted(item);
             item.RemainingTime.Should().Be(TimeSpan.Zero);
         }
@@ -240,7 +241,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
         [TestCase("checkingUP")]
         [TestCase("metaDL")]
         [TestCase("checkingResumeData")]
-        public void queued_item_should_have_required_properties(string state)
+        public async Task queued_item_should_have_required_properties(string state)
         {
             var torrent = new QBittorrentTorrent
             {
@@ -255,13 +256,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             };
             GivenTorrents(new List<QBittorrentTorrent> { torrent });
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyQueued(item);
             item.RemainingTime.Should().NotHaveValue();
         }
 
         [Test]
-        public void downloading_item_should_have_required_properties()
+        public async Task downloading_item_should_have_required_properties()
         {
             var torrent = new QBittorrentTorrent
             {
@@ -276,13 +277,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             };
             GivenTorrents(new List<QBittorrentTorrent> { torrent });
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyDownloading(item);
             item.RemainingTime.Should().NotBe(TimeSpan.Zero);
         }
 
         [Test]
-        public void stalledDL_item_should_have_required_properties()
+        public async Task stalledDL_item_should_have_required_properties()
         {
             var torrent = new QBittorrentTorrent
             {
@@ -297,13 +298,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             };
             GivenTorrents(new List<QBittorrentTorrent> { torrent });
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyWarning(item);
             item.RemainingTime.Should().NotHaveValue();
         }
 
         [Test]
-        public void missingFiles_item_should_have_required_properties()
+        public async Task missingFiles_item_should_have_required_properties()
         {
             var torrent = new QBittorrentTorrent
             {
@@ -318,13 +319,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             };
             GivenTorrents(new List<QBittorrentTorrent> { torrent });
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyWarning(item);
             item.RemainingTime.Should().NotHaveValue();
         }
 
         [Test]
-        public void single_file_torrent_outputpath_should_have_sanitised_name()
+        public async Task single_file_torrent_outputpath_should_have_sanitised_name()
         {
             var torrent = new QBittorrentTorrent
             {
@@ -351,13 +352,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
                 DownloadId = torrent.Hash
             };
 
-            var result = Subject.GetImportItem(item, null);
+            var result = await Subject.GetImportItem(item, null);
 
             result.OutputPath.FullPath.Should().Be(Path.Combine(torrent.SavePath, file.Name));
         }
 
         [Test]
-        public void single_file_torrent_with_folder_should_only_have_first_subfolder()
+        public async Task single_file_torrent_with_folder_should_only_have_first_subfolder()
         {
             var torrent = new QBittorrentTorrent
             {
@@ -384,13 +385,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
                 DownloadId = torrent.Hash
             };
 
-            var result = Subject.GetImportItem(item, null);
+            var result = await Subject.GetImportItem(item, null);
 
             result.OutputPath.FullPath.Should().Be(Path.Combine(torrent.SavePath, "Folder"));
         }
 
         [Test]
-        public void should_return_files_from_torrent_including_files_that_were_not_downloaded()
+        public async Task should_return_files_from_torrent_including_files_that_were_not_downloaded()
         {
             var torrent = new QBittorrentTorrent
             {
@@ -420,14 +421,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
                 DownloadId = torrent.Hash
             };
 
-            var result = Subject.GetFiles(item).ToList();
+            var result = await Subject.GetFiles(item).ToListAsync();
 
             result.Should().HaveCount(1);
             result.First().RelativePath.Should().Be("Droned.S01E01/Droned.S01E01.bat");
         }
 
         [Test]
-        public void multi_file_torrent_outputpath_should_have_sanitised_name()
+        public async Task multi_file_torrent_outputpath_should_have_sanitised_name()
         {
             var torrent = new QBittorrentTorrent
             {
@@ -461,14 +462,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
                 DownloadId = torrent.Hash
             };
 
-            var result = Subject.GetImportItem(item, null);
+            var result = await Subject.GetImportItem(item, null);
 
             result.OutputPath.FullPath.Should().Be(Path.Combine(torrent.SavePath, "Droned.S01.12"));
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void api_261_should_use_content_path(string state)
+        public async Task api_261_should_use_content_path(string state)
         {
             var torrent = new QBittorrentTorrent
             {
@@ -487,7 +488,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
 
             Mocker.GetMock<IQBittorrentProxy>()
                 .Setup(v => v.GetApiVersion(It.IsAny<QBittorrentSettings>()))
-                .Returns(new Version(2, 6, 1));
+                .ReturnsAsync(new Version(2, 6, 1));
 
             var item = new DownloadClientItem
             {
@@ -495,14 +496,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
                 OutputPath = new OsPath(torrent.ContentPath)
             };
 
-            var result = Subject.GetImportItem(item, null);
+            var result = await Subject.GetImportItem(item, null);
 
             result.OutputPath.FullPath.Should().Be(torrent.ContentPath);
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_use_root_path_when_qbit_created_a_subfolder(string state)
+        public async Task should_use_root_path_when_qbit_created_a_subfolder(string state)
         {
             var torrent = new QBittorrentTorrent
             {
@@ -521,7 +522,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             GivenTorrents(new List<QBittorrentTorrent> { torrent });
             GivenApiVersion(new Version(2, 11, 2));
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(DownloadItemStatus.Completed);
             item.OutputPath.FullPath.Should().Be(torrent.RootPath);
@@ -531,7 +532,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
         [TestCase("", "pausedUP")]
         [TestCase(null, "stoppedUP")]
         [TestCase("", "stoppedUP")]
-        public void should_use_content_path_when_root_path_is_missing(string rootPath, string state)
+        public async Task should_use_content_path_when_root_path_is_missing(string rootPath, string state)
         {
             // "Don't create subfolder" leaves root_path empty. A single-file torrent then
             // reports content_path as the file sitting in the save directory.
@@ -552,7 +553,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             GivenTorrents(new List<QBittorrentTorrent> { torrent });
             GivenApiVersion(new Version(2, 11, 2));
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(DownloadItemStatus.Completed);
             item.OutputPath.FullPath.Should().Be(torrent.ContentPath);
@@ -560,7 +561,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_ignore_root_path_before_api_2_11_2(string state)
+        public async Task should_ignore_root_path_before_api_2_11_2(string state)
         {
             var torrent = new QBittorrentTorrent
             {
@@ -579,14 +580,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             GivenTorrents(new List<QBittorrentTorrent> { torrent });
             GivenApiVersion(new Version(2, 6, 1));
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(DownloadItemStatus.Completed);
             item.OutputPath.FullPath.Should().Be(torrent.ContentPath);
         }
 
         [Test]
-        public void should_warn_when_stripped_multifile_content_path_is_the_save_path()
+        public async Task should_warn_when_stripped_multifile_content_path_is_the_save_path()
         {
             var savePath = @"C:\Torrents".AsOsAgnostic();
             var torrent = new QBittorrentTorrent
@@ -606,7 +607,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             GivenTorrents(new List<QBittorrentTorrent> { torrent });
             GivenApiVersion(new Version(2, 11, 2));
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(DownloadItemStatus.Warning);
             item.OutputPath.IsEmpty.Should().BeTrue();
@@ -642,7 +643,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
         {
             Mocker.GetMock<IQBittorrentProxy>()
                   .Setup(s => s.GetConfig(It.IsAny<QBittorrentSettings>()))
-                  .Returns(new QBittorrentPreferences() { DhtEnabled = false });
+                  .ReturnsAsync(new QBittorrentPreferences() { DhtEnabled = false });
 
             var remoteEpisode = CreateRemoteEpisode();
             remoteEpisode.Release.DownloadUrl = "magnet:?xt=urn:btih:ZPBPA2P6ROZPKRHK44D5OW6NHXU5Z6KR";
@@ -655,7 +656,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
         {
             Mocker.GetMock<IQBittorrentProxy>()
                   .Setup(s => s.GetConfig(It.IsAny<QBittorrentSettings>()))
-                  .Returns(new QBittorrentPreferences() { DhtEnabled = false });
+                  .ReturnsAsync(new QBittorrentPreferences() { DhtEnabled = false });
 
             var remoteEpisode = CreateRemoteEpisode();
             remoteEpisode.Release.DownloadUrl = "magnet:?xt=urn:btih:ZPBPA2P6ROZPKRHK44D5OW6NHXU5Z6KR&tr=udp://abc";
@@ -700,7 +701,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
         }
 
         [Test]
-        public void should_return_status_with_outputdirs()
+        public async Task should_return_status_with_outputdirs()
         {
             var config = new QBittorrentPreferences
             {
@@ -709,9 +710,9 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
 
             Mocker.GetMock<IQBittorrentProxy>()
                 .Setup(v => v.GetConfig(It.IsAny<QBittorrentSettings>()))
-                .Returns(config);
+                .ReturnsAsync(config);
 
-            var result = Subject.GetStatus();
+            var result = await Subject.GetStatus();
 
             result.IsLocalhost.Should().BeTrue();
             result.OutputRootFolders.Should().NotBeNull();
@@ -719,7 +720,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
         }
 
         [Test]
-        public void should_correct_category_output_path()
+        public async Task should_correct_category_output_path()
         {
             var config = new QBittorrentPreferences
             {
@@ -728,18 +729,18 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
 
             Mocker.GetMock<IQBittorrentProxy>()
                 .Setup(v => v.GetConfig(It.IsAny<QBittorrentSettings>()))
-                .Returns(config);
+                .ReturnsAsync(config);
 
             Mocker.GetMock<IQBittorrentProxy>()
                 .Setup(v => v.GetApiVersion(It.IsAny<QBittorrentSettings>()))
-                .Returns(new Version(2, 0));
+                .ReturnsAsync(new Version(2, 0));
 
             Mocker.GetMock<IQBittorrentProxy>()
                 .Setup(s => s.GetLabels(It.IsAny<QBittorrentSettings>()))
-                .Returns(new Dictionary<string, QBittorrentLabel>
+                .ReturnsAsync(new Dictionary<string, QBittorrentLabel>
                     { { "tv", new QBittorrentLabel { Name = "tv", SavePath = "//server/store/downloads" } } });
 
-            var result = Subject.GetStatus();
+            var result = await Subject.GetStatus();
 
             result.IsLocalhost.Should().BeTrue();
             result.OutputRootFolders.Should().NotBeNull();
@@ -773,7 +774,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
         }
 
         [Test]
-        public void should_not_be_removable_and_should_not_allow_move_files_if_max_ratio_not_reached()
+        public async Task should_not_be_removable_and_should_not_allow_move_files_if_max_ratio_not_reached()
         {
             GivenGlobalSeedLimits(1.0f);
 
@@ -791,7 +792,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             };
             GivenTorrents(new List<QBittorrentTorrent> { torrent });
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
         }
@@ -826,7 +827,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
 
             Mocker.GetMock<IQBittorrentProxy>()
                 .Setup(s => s.GetTorrentProperties("HASH", It.IsAny<QBittorrentSettings>()))
-                .Returns(new QBittorrentTorrentProperties
+                .ReturnsAsync(new QBittorrentTorrentProperties
                 {
                     Hash = "HASH",
                     SeedingTime = seedingTime * 60
@@ -836,242 +837,242 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
         }
 
         [Test]
-        public void should_not_be_removable_and_should_not_allow_move_files_if_max_ratio_reached_and_not_paused()
+        public async Task should_not_be_removable_and_should_not_allow_move_files_if_max_ratio_reached_and_not_paused()
         {
             GivenGlobalSeedLimits(1.0f);
             GivenCompletedTorrent("uploading", ratio: 1.0f);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_not_be_removable_and_should_not_allow_move_files_if_max_ratio_is_not_set(string state)
+        public async Task should_not_be_removable_and_should_not_allow_move_files_if_max_ratio_is_not_set(string state)
         {
             GivenGlobalSeedLimits(-1);
             GivenCompletedTorrent(state, ratio: 1.0f);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_be_removable_and_should_allow_move_files_if_max_ratio_reached_and_paused(string state)
+        public async Task should_be_removable_and_should_allow_move_files_if_max_ratio_reached_and_paused(string state)
         {
             GivenGlobalSeedLimits(1.0f);
             GivenCompletedTorrent(state, ratio: 1.0f);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_be_removable_and_should_allow_move_files_if_max_ratio_reached_after_rounding_and_paused(string state)
+        public async Task should_be_removable_and_should_allow_move_files_if_max_ratio_reached_after_rounding_and_paused(string state)
         {
             GivenGlobalSeedLimits(1.0f);
             GivenCompletedTorrent(state, ratio: 1.1006066990976857f);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_be_removable_and_should_allow_move_files_if_just_under_max_ratio_reached_after_rounding_and_paused(string state)
+        public async Task should_be_removable_and_should_allow_move_files_if_just_under_max_ratio_reached_after_rounding_and_paused(string state)
         {
             GivenGlobalSeedLimits(1.0f);
             GivenCompletedTorrent(state, ratio: 0.9999f);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_be_removable_and_should_allow_move_files_if_overridden_max_ratio_reached_and_paused(string state)
+        public async Task should_be_removable_and_should_allow_move_files_if_overridden_max_ratio_reached_and_paused(string state)
         {
             GivenGlobalSeedLimits(2.0f);
             GivenCompletedTorrent(state, ratio: 1.0f, ratioLimit: 0.8f);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_be_removable_and_should_allow_move_files_if_overridden_max_ratio_reached_after_rounding_and_paused(string state)
+        public async Task should_be_removable_and_should_allow_move_files_if_overridden_max_ratio_reached_after_rounding_and_paused(string state)
         {
             GivenGlobalSeedLimits(2.0f);
             GivenCompletedTorrent(state, ratio: 1.1006066990976857f, ratioLimit: 1.1f);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_be_removable_and_should_allow_move_files_if_just_under_overridden_max_ratio_reached_after_rounding_and_paused(string state)
+        public async Task should_be_removable_and_should_allow_move_files_if_just_under_overridden_max_ratio_reached_after_rounding_and_paused(string state)
         {
             GivenGlobalSeedLimits(2.0f);
             GivenCompletedTorrent(state, ratio: 0.9999f, ratioLimit: 1.0f);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_not_be_removable_if_overridden_max_ratio_not_reached_and_paused(string state)
+        public async Task should_not_be_removable_if_overridden_max_ratio_not_reached_and_paused(string state)
         {
             GivenGlobalSeedLimits(0.2f);
             GivenCompletedTorrent(state, ratio: 0.5f, ratioLimit: 0.8f);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
         }
 
         [Test]
-        public void should_not_be_removable_and_should_not_allow_move_files_if_max_seedingtime_reached_and_not_paused()
+        public async Task should_not_be_removable_and_should_not_allow_move_files_if_max_seedingtime_reached_and_not_paused()
         {
             GivenGlobalSeedLimits(-1, 20);
             GivenCompletedTorrent("uploading", ratio: 2.0f, seedingTime: 30);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_be_removable_and_should_allow_move_files_if_max_seedingtime_reached_and_paused(string state)
+        public async Task should_be_removable_and_should_allow_move_files_if_max_seedingtime_reached_and_paused(string state)
         {
             GivenGlobalSeedLimits(-1, 20);
             GivenCompletedTorrent(state, ratio: 2.0f, seedingTime: 20);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_be_removable_and_should_allow_move_files_if_overridden_max_seedingtime_reached_and_paused(string state)
+        public async Task should_be_removable_and_should_allow_move_files_if_overridden_max_seedingtime_reached_and_paused(string state)
         {
             GivenGlobalSeedLimits(-1, 40);
             GivenCompletedTorrent(state, ratio: 2.0f, seedingTime: 20, seedingTimeLimit: 10);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_not_be_removable_if_overridden_max_seedingtime_not_reached_and_paused(string state)
+        public async Task should_not_be_removable_if_overridden_max_seedingtime_not_reached_and_paused(string state)
         {
             GivenGlobalSeedLimits(-1, 20);
             GivenCompletedTorrent(state, ratio: 2.0f, seedingTime: 30, seedingTimeLimit: 40);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
         }
 
         [Test]
-        public void should_not_be_removable_and_should_not_allow_move_files_if_max_inactive_seedingtime_reached_and_not_paused()
+        public async Task should_not_be_removable_and_should_not_allow_move_files_if_max_inactive_seedingtime_reached_and_not_paused()
         {
             GivenGlobalSeedLimits(-1, maxInactiveSeedingTime: 20);
             GivenCompletedTorrent("uploading", ratio: 2.0f, lastActivity: DateTimeOffset.UtcNow.Subtract(TimeSpan.FromMinutes(25)).ToUnixTimeSeconds());
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_be_removable_and_should_allow_move_files_if_max_inactive_seedingtime_reached_and_paused(string state)
+        public async Task should_be_removable_and_should_allow_move_files_if_max_inactive_seedingtime_reached_and_paused(string state)
         {
             GivenGlobalSeedLimits(-1, maxInactiveSeedingTime: 20);
             GivenCompletedTorrent(state, ratio: 2.0f, lastActivity: DateTimeOffset.UtcNow.Subtract(TimeSpan.FromMinutes(25)).ToUnixTimeSeconds());
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_be_removable_and_should_allow_move_files_if_overridden_max_inactive_seedingtime_reached_and_paused(string state)
+        public async Task should_be_removable_and_should_allow_move_files_if_overridden_max_inactive_seedingtime_reached_and_paused(string state)
         {
             GivenGlobalSeedLimits(-1, maxInactiveSeedingTime: 40);
             GivenCompletedTorrent(state, ratio: 2.0f, seedingTime: 20, inactiveSeedingTimeLimit: 10, lastActivity: DateTimeOffset.UtcNow.Subtract(TimeSpan.FromMinutes(15)).ToUnixTimeSeconds());
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_not_be_removable_if_overridden_max_inactive_seedingtime_not_reached_and_paused(string state)
+        public async Task should_not_be_removable_if_overridden_max_inactive_seedingtime_not_reached_and_paused(string state)
         {
             GivenGlobalSeedLimits(-1, maxInactiveSeedingTime: 20);
             GivenCompletedTorrent(state, ratio: 2.0f, seedingTime: 30, inactiveSeedingTimeLimit: 40, lastActivity: DateTimeOffset.UtcNow.Subtract(TimeSpan.FromMinutes(30)).ToUnixTimeSeconds());
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_be_removable_and_should_allow_move_files_if_max_seedingtime_reached_but_ratio_not_and_paused(string state)
+        public async Task should_be_removable_and_should_allow_move_files_if_max_seedingtime_reached_but_ratio_not_and_paused(string state)
         {
             GivenGlobalSeedLimits(2.0f, 20);
             GivenCompletedTorrent(state, ratio: 1.0f, seedingTime: 30);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_be_removable_and_should_allow_move_files_if_max_inactive_seedingtime_reached_but_ratio_not_and_paused(string state)
+        public async Task should_be_removable_and_should_allow_move_files_if_max_inactive_seedingtime_reached_but_ratio_not_and_paused(string state)
         {
             GivenGlobalSeedLimits(2.0f, maxInactiveSeedingTime: 20);
             GivenCompletedTorrent(state, ratio: 1.0f, lastActivity: DateTimeOffset.UtcNow.Subtract(TimeSpan.FromMinutes(25)).ToUnixTimeSeconds());
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeTrue();
             item.CanMoveFiles.Should().BeTrue();
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_not_fetch_details_twice(string state)
+        public async Task should_not_fetch_details_twice(string state)
         {
             GivenGlobalSeedLimits(-1, 30);
             GivenCompletedTorrent(state, ratio: 2.0f, seedingTime: 20);
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.CanBeRemoved.Should().BeFalse();
             item.CanMoveFiles.Should().BeFalse();
 
-            var item2 = Subject.GetItems().Single();
+            var item2 = await Subject.GetItems().SingleAsync();
 
             Mocker.GetMock<IQBittorrentProxy>()
                   .Verify(p => p.GetTorrentProperties(It.IsAny<string>(), It.IsAny<QBittorrentSettings>()), Times.Once());
@@ -1079,7 +1080,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_get_category_from_the_category_if_set(string state)
+        public async Task should_get_category_from_the_category_if_set(string state)
         {
             const string category = "tv-sonarr";
             GivenGlobalSeedLimits(1.0f);
@@ -1099,13 +1100,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
 
             GivenTorrents(new List<QBittorrentTorrent> { torrent });
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.Category.Should().Be(category);
         }
 
         [TestCase("pausedUP")]
         [TestCase("stoppedUP")]
-        public void should_get_category_from_the_label_if_the_category_is_not_available(string state)
+        public async Task should_get_category_from_the_label_if_the_category_is_not_available(string state)
         {
             const string category = "tv-sonarr";
             GivenGlobalSeedLimits(1.0f);
@@ -1125,7 +1126,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
 
             GivenTorrents(new List<QBittorrentTorrent> { torrent });
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.Category.Should().Be(category);
         }
 
@@ -1146,8 +1147,8 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             var requests = new List<HttpRequest>();
 
             Mocker.GetMock<IHttpClient>()
-                  .Setup(s => s.Execute(It.IsAny<HttpRequest>()))
-                  .Returns<HttpRequest>(r =>
+                  .Setup(s => s.ExecuteAsync(It.IsAny<HttpRequest>(), It.IsAny<CancellationToken>()))
+                  .ReturnsAsync((HttpRequest r, CancellationToken _) =>
                   {
                       requests.Add(r);
 
@@ -1166,11 +1167,11 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
 
             Mocker.GetMock<IQBittorrentProxySelector>()
                   .Setup(s => s.GetProxy(It.IsAny<QBittorrentSettings>(), It.IsAny<bool>()))
-                  .Returns(Mocker.Resolve<QBittorrentProxyV2>());
+                  .ReturnsAsync(Mocker.Resolve<QBittorrentProxyV2>());
 
             Mocker.GetMock<IQBittorrentProxySelector>()
                   .Setup(s => s.GetApiVersion(It.IsAny<QBittorrentSettings>(), It.IsAny<bool>()))
-                  .Returns(apiVersion);
+                  .ReturnsAsync(apiVersion);
 
             return requests;
         }
@@ -1364,7 +1365,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
 
             Mocker.GetMock<IQBittorrentProxy>()
                   .Setup(v => v.GetApiVersion(It.IsAny<QBittorrentSettings>()))
-                  .Returns(new Version(major, minor, build));
+                  .ReturnsAsync(new Version(major, minor, build));
 
             var result = Subject.Test();
 
@@ -1388,7 +1389,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
 
             Mocker.GetMock<IQBittorrentProxy>()
                   .Setup(v => v.GetApiVersion(It.IsAny<QBittorrentSettings>()))
-                  .Returns(new Version(2, 8, 19));
+                  .ReturnsAsync(new Version(2, 8, 19));
 
             var result = Subject.Test();
 
@@ -1401,7 +1402,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.QBittorrentTests
             // Set TestConnection up to fail quick
             Mocker.GetMock<IQBittorrentProxy>()
                   .Setup(v => v.GetApiVersion(It.IsAny<QBittorrentSettings>()))
-                  .Returns(new Version(1, 0));
+                  .ReturnsAsync(new Version(1, 0));
 
             Subject.Test();
 

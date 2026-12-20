@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -37,15 +39,15 @@ namespace NzbDrone.Core.Download.Clients.Aria2
             _proxy = proxy;
         }
 
-        protected override string AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink)
+        protected override async Task<string> AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink, CancellationToken cancellationToken = default)
         {
-            var gid = _proxy.AddMagnet(Settings, magnetLink);
+            var gid = await _proxy.AddMagnet(Settings, magnetLink, cancellationToken);
 
             var tries = 10;
             var retryDelay = 500;
 
             // Wait a bit for the magnet to be resolved.
-            if (!WaitForTorrent(gid, hash, tries, retryDelay))
+            if (!await WaitForTorrent(gid, hash, tries, retryDelay, cancellationToken))
             {
                 _logger.Warn($"Aria2 could not add magnent within {tries * retryDelay / 1000} seconds, download may remain stuck: {magnetLink}.");
                 return hash;
@@ -56,15 +58,15 @@ namespace NzbDrone.Core.Download.Clients.Aria2
             return hash;
         }
 
-        protected override string AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent)
+        protected override async Task<string> AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent, CancellationToken cancellationToken = default)
         {
-            var gid = _proxy.AddTorrent(Settings, fileContent);
+            var gid = await _proxy.AddTorrent(Settings, fileContent, cancellationToken);
 
             var tries = 10;
             var retryDelay = 500;
 
             // Wait a bit for the magnet to be resolved.
-            if (!WaitForTorrent(gid, hash, tries, retryDelay))
+            if (!await WaitForTorrent(gid, hash, tries, retryDelay, cancellationToken))
             {
                 _logger.Warn($"Aria2 could not add torrent within {tries * retryDelay / 1000} seconds, download may remain stuck: {filename}.");
                 return hash;
@@ -73,9 +75,9 @@ namespace NzbDrone.Core.Download.Clients.Aria2
             return hash;
         }
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override async IAsyncEnumerable<DownloadClientItem> GetItems([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var torrents = _proxy.GetTorrents(Settings);
+            var torrents = await _proxy.GetTorrents(Settings, cancellationToken);
 
             foreach (var torrent in torrents)
             {
@@ -149,11 +151,11 @@ namespace NzbDrone.Core.Download.Clients.Aria2
             }
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
             // Aria2 doesn't support file deletion: https://github.com/aria2/aria2/issues/728
             var hash = item.DownloadId.ToLower();
-            var aria2Item = _proxy.GetTorrents(Settings).FirstOrDefault(t => t.InfoHash?.ToLower() == hash);
+            var aria2Item = (await _proxy.GetTorrents(Settings, cancellationToken)).FirstOrDefault(t => t.InfoHash?.ToLower() == hash);
 
             if (aria2Item == null)
             {
@@ -165,7 +167,7 @@ namespace NzbDrone.Core.Download.Clients.Aria2
 
             if (aria2Item.Status == "complete" || aria2Item.Status == "error" || aria2Item.Status == "removed")
             {
-                if (!_proxy.RemoveCompletedTorrent(Settings, aria2Item.Gid))
+                if (!await _proxy.RemoveCompletedTorrent(Settings, aria2Item.Gid, cancellationToken))
                 {
                     _logger.Error($"Aria2 error while deleting {hash}.");
 
@@ -174,7 +176,7 @@ namespace NzbDrone.Core.Download.Clients.Aria2
             }
             else
             {
-                if (!_proxy.RemoveTorrent(Settings, aria2Item.Gid))
+                if (!await _proxy.RemoveTorrent(Settings, aria2Item.Gid, cancellationToken))
                 {
                     _logger.Error($"Aria2 error while deleting {hash}.");
 
@@ -188,9 +190,9 @@ namespace NzbDrone.Core.Download.Clients.Aria2
             }
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override async Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
-            var destDir = _proxy.GetGlobals(Settings);
+            var destDir = await _proxy.GetGlobals(Settings, cancellationToken);
 
             return new DownloadClientInfo
             {
@@ -199,18 +201,18 @@ namespace NzbDrone.Core.Download.Clients.Aria2
             };
         }
 
-        private bool WaitForTorrent(string gid, string hash, int tries, int retryDelay)
+        private async Task<bool> WaitForTorrent(string gid, string hash, int tries, int retryDelay, CancellationToken cancellationToken = default)
         {
             for (var i = 0; i < tries; i++)
             {
-                var found = _proxy.GetFromGID(Settings, gid);
+                var found = await _proxy.GetFromGID(Settings, gid, cancellationToken);
 
                 if (found?.InfoHash?.ToLower() == hash?.ToLower())
                 {
                     return true;
                 }
 
-                Thread.Sleep(retryDelay);
+                await Task.Delay(retryDelay, cancellationToken);
             }
 
             _logger.Debug("Could not find hash {0} in {1} tries at {2} ms intervals.", hash, tries, retryDelay);
@@ -218,9 +220,9 @@ namespace NzbDrone.Core.Download.Clients.Aria2
             return false;
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
-            failures.AddIfNotNull(TestConnection());
+            failures.AddIfNotNull(await TestConnection(cancellationToken));
 
             if (failures.HasErrors())
             {
@@ -228,11 +230,11 @@ namespace NzbDrone.Core.Download.Clients.Aria2
             }
         }
 
-        private ValidationFailure TestConnection()
+        private async Task<ValidationFailure> TestConnection(CancellationToken cancellationToken = default)
         {
             try
             {
-                var version = _proxy.GetVersion(Settings);
+                var version = await _proxy.GetVersion(Settings, cancellationToken);
 
                 if (new Version(version) < new Version("1.34.0"))
                 {
@@ -244,7 +246,7 @@ namespace NzbDrone.Core.Download.Clients.Aria2
                             }));
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Failed to test Aria2");
 

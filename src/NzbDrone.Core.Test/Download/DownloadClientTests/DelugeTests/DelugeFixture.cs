@@ -112,12 +112,12 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DelugeTests
 
             Mocker.GetMock<IDelugeProxy>()
                 .Setup(s => s.AddTorrentFromMagnet(It.IsAny<string>(), It.IsAny<DelugeSettings>()))
-                .Returns("CBC2F069FE8BB2F544EAE707D75BCD3DE9DCF951".ToLower())
+                .ReturnsAsync("CBC2F069FE8BB2F544EAE707D75BCD3DE9DCF951".ToLower())
                 .Callback(PrepareClientToReturnQueuedItem);
 
             Mocker.GetMock<IDelugeProxy>()
                 .Setup(s => s.AddTorrentFromFile(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<DelugeSettings>()))
-                .Returns("CBC2F069FE8BB2F544EAE707D75BCD3DE9DCF951".ToLower())
+                .ReturnsAsync("CBC2F069FE8BB2F544EAE707D75BCD3DE9DCF951".ToLower())
                 .Callback(PrepareClientToReturnQueuedItem);
         }
 
@@ -130,7 +130,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DelugeTests
 
             Mocker.GetMock<IDelugeProxy>()
                 .Setup(s => s.GetTorrents(It.IsAny<DelugeSettings>()))
-                .Returns(torrents.ToArray());
+                .ReturnsAsync(torrents.ToArray());
         }
 
         protected void PrepareClientToReturnQueuedItem()
@@ -166,34 +166,34 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DelugeTests
         }
 
         [Test]
-        public void queued_item_should_have_required_properties()
+        public async Task queued_item_should_have_required_properties()
         {
             PrepareClientToReturnQueuedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyQueued(item);
         }
 
         [Test]
-        public void downloading_item_should_have_required_properties()
+        public async Task downloading_item_should_have_required_properties()
         {
             PrepareClientToReturnDownloadingItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyDownloading(item);
         }
 
         [Test]
-        public void failed_item_should_have_required_properties()
+        public async Task failed_item_should_have_required_properties()
         {
             PrepareClientToReturnFailedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyWarning(item);
         }
 
         [Test]
-        public void completed_download_should_have_required_properties()
+        public async Task completed_download_should_have_required_properties()
         {
             PrepareClientToReturnCompletedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyCompleted(item);
 
             item.CanBeRemoved.Should().BeTrue();
@@ -230,13 +230,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DelugeTests
         [TestCase(DelugeTorrentStatus.Queued, DownloadItemStatus.Queued)]
         [TestCase(DelugeTorrentStatus.Downloading, DownloadItemStatus.Downloading)]
         [TestCase(DelugeTorrentStatus.Seeding, DownloadItemStatus.Downloading)]
-        public void GetItems_should_return_queued_item_as_downloadItemStatus(string apiStatus, DownloadItemStatus expectedItemStatus)
+        public async Task GetItems_should_return_queued_item_as_downloadItemStatus(string apiStatus, DownloadItemStatus expectedItemStatus)
         {
             _queued.State = apiStatus;
 
             PrepareClientToReturnQueuedItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(expectedItemStatus);
         }
@@ -246,13 +246,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DelugeTests
         [TestCase(DelugeTorrentStatus.Queued, DownloadItemStatus.Queued)]
         [TestCase(DelugeTorrentStatus.Downloading, DownloadItemStatus.Downloading)]
         [TestCase(DelugeTorrentStatus.Seeding, DownloadItemStatus.Downloading)]
-        public void GetItems_should_return_downloading_item_as_downloadItemStatus(string apiStatus, DownloadItemStatus expectedItemStatus)
+        public async Task GetItems_should_return_downloading_item_as_downloadItemStatus(string apiStatus, DownloadItemStatus expectedItemStatus)
         {
             _downloading.State = apiStatus;
 
             PrepareClientToReturnDownloadingItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(expectedItemStatus);
         }
@@ -261,20 +261,20 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DelugeTests
         [TestCase(DelugeTorrentStatus.Checking, DownloadItemStatus.Downloading)]
         [TestCase(DelugeTorrentStatus.Queued, DownloadItemStatus.Completed)]
         [TestCase(DelugeTorrentStatus.Seeding, DownloadItemStatus.Completed)]
-        public void GetItems_should_return_completed_item_as_downloadItemStatus(string apiStatus, DownloadItemStatus expectedItemStatus)
+        public async Task GetItems_should_return_completed_item_as_downloadItemStatus(string apiStatus, DownloadItemStatus expectedItemStatus)
         {
             _completed.State = apiStatus;
 
             PrepareClientToReturnCompletedItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(expectedItemStatus);
         }
 
         [TestCase(0.5, false)]
         [TestCase(1.01, true)]
-        public void GetItems_should_check_share_ratio_for_moveFiles_and_remove(double ratio, bool canBeRemoved)
+        public async Task GetItems_should_check_share_ratio_for_moveFiles_and_remove(double ratio, bool canBeRemoved)
         {
             _completed.State = DelugeTorrentStatus.Paused;
             _completed.IsAutoManaged = true;
@@ -284,7 +284,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DelugeTests
 
             PrepareClientToReturnCompletedItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(DownloadItemStatus.Completed);
             item.CanMoveFiles.Should().Be(canBeRemoved);
@@ -292,7 +292,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DelugeTests
         }
 
         [Test]
-        public void GetItems_should_ignore_items_without_hash()
+        public async Task GetItems_should_ignore_items_without_hash()
         {
             _downloading.Hash = null;
 
@@ -302,7 +302,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DelugeTests
                     _queued
                 });
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().HaveCount(1);
 
@@ -310,7 +310,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DelugeTests
         }
 
         [Test]
-        public void should_return_status_with_outputdirs()
+        public async Task should_return_status_with_outputdirs()
         {
             var configItems = new Dictionary<string, object>
             {
@@ -321,9 +321,9 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DelugeTests
 
             Mocker.GetMock<IDelugeProxy>()
                 .Setup(v => v.GetConfig(It.IsAny<DelugeSettings>()))
-                .Returns(configItems);
+                .ReturnsAsync(configItems);
 
-            var result = Subject.GetStatus();
+            var result = await Subject.GetStatus();
 
             result.IsLocalhost.Should().BeTrue();
             result.OutputRootFolders.Should().NotBeNull();
@@ -331,12 +331,12 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DelugeTests
         }
 
         [Test]
-        public void should_return_status_with_outputdirs_for_directories_in_settings()
+        public async Task should_return_status_with_outputdirs_for_directories_in_settings()
         {
             Subject.Definition.Settings.As<DelugeSettings>().DownloadDirectory =  @"D:\Downloads\Downloading\deluge".AsOsAgnostic();
             Subject.Definition.Settings.As<DelugeSettings>().CompletedDirectory =  @"D:\Downloads\Finished\deluge".AsOsAgnostic();
 
-            var result = Subject.GetStatus();
+            var result = await Subject.GetStatus();
 
             result.IsLocalhost.Should().BeTrue();
             result.OutputRootFolders.Should().NotBeNull();
@@ -344,23 +344,23 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DelugeTests
         }
 
         [Test]
-        public void should_attempt_deluge_reconnect_after_failure()
+        public async Task should_attempt_deluge_reconnect_after_failure()
         {
             _downloading.Hash = null;
             GivenTorrents(new List<DelugeTorrent> { _downloading });
-            Subject.GetItems();
+            await Subject.GetItems().ToListAsync();
             Mocker.GetMock<IDelugeProxy>()
                   .Verify(v => v.ReconnectToDaemon(It.IsAny<DelugeSettings>()), Times.Once());
-            Subject.GetItems();
+            await Subject.GetItems().ToListAsync();
             Mocker.GetMock<IDelugeProxy>()
                   .Verify(v => v.ReconnectToDaemon(It.IsAny<DelugeSettings>()), Times.Once());
 
             _queued.Hash = "VALID_HASH";
             _queued.Name = "Valid Title";
             GivenTorrents(new List<DelugeTorrent> { _queued });
-            Subject.GetItems();
+            await Subject.GetItems().ToListAsync();
             GivenTorrents(new List<DelugeTorrent> { _downloading });
-            Subject.GetItems();
+            await Subject.GetItems().ToListAsync();
             Mocker.GetMock<IDelugeProxy>()
                   .Verify(v => v.ReconnectToDaemon(It.IsAny<DelugeSettings>()), Times.Exactly(2));
         }

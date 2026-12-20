@@ -92,7 +92,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.FreeboxDownloadTests
         {
             Mocker.GetMock<IFreeboxDownloadProxy>()
                   .Setup(s => s.GetDownloadConfiguration(It.IsAny<FreeboxDownloadSettings>()))
-                  .Returns(_downloadConfiguration);
+                  .ReturnsAsync(_downloadConfiguration);
         }
 
         protected virtual void GivenTasks(List<FreeboxDownloadTask> torrents)
@@ -104,7 +104,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.FreeboxDownloadTests
 
             Mocker.GetMock<IFreeboxDownloadProxy>()
                   .Setup(s => s.GetTasks(It.IsAny<FreeboxDownloadSettings>()))
-                  .Returns(torrents);
+                  .ReturnsAsync(torrents);
         }
 
         protected void PrepareClientToReturnQueuedItem()
@@ -251,26 +251,30 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.FreeboxDownloadTests
         }
 
         [Test]
-        public void GetItems_should_return_empty_list_if_no_tasks_available()
+        public async Task GetItems_should_return_empty_list_if_no_tasks_available()
         {
             GivenTasks(new List<FreeboxDownloadTask>());
 
-            Subject.GetItems().Should().BeEmpty();
+            var items = await Subject.GetItems().ToListAsync();
+
+            items.Should().BeEmpty();
         }
 
         [Test]
-        public void GetItems_should_return_ignore_tasks_of_unknown_type()
+        public async Task GetItems_should_return_ignore_tasks_of_unknown_type()
         {
             _task.Status = FreeboxDownloadTaskStatus.Done;
             _task.Type = "toto";
 
             GivenTasks(new List<FreeboxDownloadTask> { _task });
 
-            Subject.GetItems().Should().BeEmpty();
+            var items = await Subject.GetItems().ToListAsync();
+
+            items.Should().BeEmpty();
         }
 
         [Test]
-        public void GetItems_when_destinationdirectory_is_set_should_ignore_downloads_in_wrong_folder()
+        public async Task GetItems_when_destinationdirectory_is_set_should_ignore_downloads_in_wrong_folder()
         {
             _settings.DestinationDirectory = @"/some/path/that/will/not/match";
 
@@ -278,11 +282,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.FreeboxDownloadTests
 
             GivenTasks(new List<FreeboxDownloadTask> { _task });
 
-            Subject.GetItems().Should().BeEmpty();
+            var items = await Subject.GetItems().ToListAsync();
+
+            items.Should().BeEmpty();
         }
 
         [Test]
-        public void GetItems_when_category_is_set_should_ignore_downloads_in_wrong_folder()
+        public async Task GetItems_when_category_is_set_should_ignore_downloads_in_wrong_folder()
         {
             _settings.Category = "somecategory";
 
@@ -290,20 +296,22 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.FreeboxDownloadTests
 
             GivenTasks(new List<FreeboxDownloadTask> { _task });
 
-            Subject.GetItems().Should().BeEmpty();
+            var items = await Subject.GetItems().ToListAsync();
+
+            items.Should().BeEmpty();
         }
 
         [TestCase(FreeboxDownloadTaskStatus.Downloading, false, false)]
         [TestCase(FreeboxDownloadTaskStatus.Done, true, true)]
         [TestCase(FreeboxDownloadTaskStatus.Seeding, false, false)]
         [TestCase(FreeboxDownloadTaskStatus.Stopped, false, false)]
-        public void GetItems_should_return_canBeMoved_and_canBeDeleted_as_expected(FreeboxDownloadTaskStatus apiStatus, bool canMoveFilesExpected, bool canBeRemovedExpected)
+        public async Task GetItems_should_return_canBeMoved_and_canBeDeleted_as_expected(FreeboxDownloadTaskStatus apiStatus, bool canMoveFilesExpected, bool canBeRemovedExpected)
         {
             _task.Status = apiStatus;
 
             GivenTasks(new List<FreeboxDownloadTask>() { _task });
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().HaveCount(1);
             items.First().CanBeRemoved.Should().Be(canBeRemovedExpected);
@@ -321,20 +329,20 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.FreeboxDownloadTests
         [TestCase(FreeboxDownloadTaskStatus.Seeding, DownloadItemStatus.Completed)]
         [TestCase(FreeboxDownloadTaskStatus.Done, DownloadItemStatus.Completed)]
         [TestCase(FreeboxDownloadTaskStatus.Unknown, DownloadItemStatus.Downloading)]
-        public void GetItems_should_return_item_as_downloadItemStatus(FreeboxDownloadTaskStatus apiStatus, DownloadItemStatus expectedItemStatus)
+        public async Task GetItems_should_return_item_as_downloadItemStatus(FreeboxDownloadTaskStatus apiStatus, DownloadItemStatus expectedItemStatus)
         {
             _task.Status = apiStatus;
 
             GivenTasks(new List<FreeboxDownloadTask>() { _task });
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().HaveCount(1);
             items.First().Status.Should().Be(expectedItemStatus);
         }
 
         [Test]
-        public void GetItems_should_return_decoded_destination_directory()
+        public async Task GetItems_should_return_decoded_destination_directory()
         {
             var decodedDownloadDirectory = "/that/the/path";
 
@@ -343,21 +351,21 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.FreeboxDownloadTests
 
             GivenTasks(new List<FreeboxDownloadTask> { _task });
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().HaveCount(1);
             items.First().OutputPath.Should().Be(decodedDownloadDirectory);
         }
 
         [Test]
-        public void GetItems_should_return_message_if_tasks_in_error()
+        public async Task GetItems_should_return_message_if_tasks_in_error()
         {
             _task.Status = FreeboxDownloadTaskStatus.Error;
             _task.Error = "internal";
 
             GivenTasks(new List<FreeboxDownloadTask> { _task });
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().HaveCount(1);
             items.First().Message.Should().Be("Internal error.");

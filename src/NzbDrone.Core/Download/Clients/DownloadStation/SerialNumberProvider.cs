@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Crypto;
@@ -9,7 +11,7 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
 {
     public interface ISerialNumberProvider
     {
-        string GetSerialNumber(DownloadStationSettings settings);
+        Task<string> GetSerialNumber(DownloadStationSettings settings, CancellationToken cancellationToken = default);
     }
 
     public class SerialNumberProvider : ISerialNumberProvider
@@ -28,22 +30,22 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation
             _logger = logger;
         }
 
-        public string GetSerialNumber(DownloadStationSettings settings)
+        public async Task<string> GetSerialNumber(DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
             try
             {
-                return _cache.Get(settings.Host, () => GetHashedSerialNumber(settings), TimeSpan.FromMinutes(5));
+                return await _cache.GetAsync(settings.Host, token => GetHashedSerialNumber(settings, token), TimeSpan.FromMinutes(5), cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Warn(ex, "Could not get the serial number from Download Station {0}:{1}", settings.Host, settings.Port);
                 throw;
             }
         }
 
-        private string GetHashedSerialNumber(DownloadStationSettings settings)
+        private async Task<string> GetHashedSerialNumber(DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            var serialNumber = _proxy.GetSerialNumber(settings);
+            var serialNumber = await _proxy.GetSerialNumber(settings, cancellationToken);
             return HashConverter.GetHash(serialNumber).ToHexString();
         }
     }

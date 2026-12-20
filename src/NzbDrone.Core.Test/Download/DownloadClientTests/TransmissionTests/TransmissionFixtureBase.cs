@@ -110,7 +110,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
 
             Mocker.GetMock<ITransmissionProxy>()
                   .Setup(v => v.GetConfig(It.IsAny<TransmissionSettings>()))
-                  .Returns(() => Json.Deserialize<TransmissionConfig>(_transmissionConfigItems.ToJson()));
+                  .ReturnsAsync(() => Json.Deserialize<TransmissionConfig>(_transmissionConfigItems.ToJson()));
         }
 
         protected void GivenTvCategory()
@@ -154,7 +154,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TransmissionTests
 
             Mocker.GetMock<ITransmissionProxy>()
                   .Setup(s => s.GetTorrents(null, It.IsAny<TransmissionSettings>()))
-                  .Returns(torrents);
+                  .ReturnsAsync(torrents);
         }
 
         protected void PrepareClientToReturnQueuedItem()

@@ -50,8 +50,8 @@ namespace NzbDrone.Core.Download
 
         public virtual bool PreferTorrentFile => false;
 
-        protected abstract string AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink);
-        protected abstract string AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent);
+        protected abstract Task<string> AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink, CancellationToken cancellationToken = default);
+        protected abstract Task<string> AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent, CancellationToken cancellationToken = default);
 
         public override async Task<string> Download(RemoteEpisode remoteEpisode, IIndexer indexer, CancellationToken cancellationToken = default)
         {
@@ -86,7 +86,7 @@ namespace NzbDrone.Core.Download
                     {
                         throw;
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         if (!magnetUrl.IsNullOrWhiteSpace())
                         {
@@ -101,7 +101,7 @@ namespace NzbDrone.Core.Download
                 {
                     try
                     {
-                        return DownloadFromMagnetUrl(remoteEpisode, indexer, magnetUrl);
+                        return await DownloadFromMagnetUrl(remoteEpisode, indexer, magnetUrl, cancellationToken);
                     }
                     catch (NotSupportedException ex)
                     {
@@ -115,7 +115,7 @@ namespace NzbDrone.Core.Download
                 {
                     try
                     {
-                        return DownloadFromMagnetUrl(remoteEpisode, indexer, magnetUrl);
+                        return await DownloadFromMagnetUrl(remoteEpisode, indexer, magnetUrl, cancellationToken);
                     }
                     catch (NotSupportedException ex)
                     {
@@ -164,7 +164,7 @@ namespace NzbDrone.Core.Download
                     {
                         if (locationHeader.StartsWith("magnet:"))
                         {
-                            return DownloadFromMagnetUrl(remoteEpisode, indexer, locationHeader);
+                            return await DownloadFromMagnetUrl(remoteEpisode, indexer, locationHeader, cancellationToken);
                         }
 
                         request.Url += new HttpUri(locationHeader);
@@ -211,7 +211,7 @@ namespace NzbDrone.Core.Download
             EnsureReleaseIsNotBlocklisted(remoteEpisode, indexer, hash);
             EnsureTorrentDoesNotContainRejectedFiles(remoteEpisode, indexer, torrentFile);
 
-            var actualHash = AddFromTorrentFile(remoteEpisode, hash, filename, torrentFile);
+            var actualHash = await AddFromTorrentFile(remoteEpisode, hash, filename, torrentFile, cancellationToken);
 
             if (actualHash.IsNotNullOrWhiteSpace() && hash != actualHash)
             {
@@ -224,7 +224,7 @@ namespace NzbDrone.Core.Download
             return actualHash;
         }
 
-        private string DownloadFromMagnetUrl(RemoteEpisode remoteEpisode, IIndexer indexer, string magnetUrl)
+        private async Task<string> DownloadFromMagnetUrl(RemoteEpisode remoteEpisode, IIndexer indexer, string magnetUrl, CancellationToken cancellationToken = default)
         {
             string hash = null;
             string actualHash = null;
@@ -242,7 +242,7 @@ namespace NzbDrone.Core.Download
             {
                 EnsureReleaseIsNotBlocklisted(remoteEpisode, indexer, hash);
 
-                actualHash = AddFromMagnetLink(remoteEpisode, hash, magnetUrl);
+                actualHash = await AddFromMagnetLink(remoteEpisode, hash, magnetUrl, cancellationToken);
             }
 
             if (actualHash.IsNotNullOrWhiteSpace() && hash != actualHash)

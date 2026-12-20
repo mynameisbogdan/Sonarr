@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Xml.Linq;
 using System.Xml.XPath;
 using NzbDrone.Common.Extensions;
@@ -12,15 +14,15 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
 {
     public interface IRTorrentProxy
     {
-        string GetVersion(RTorrentSettings settings);
-        List<RTorrentTorrent> GetTorrents(RTorrentSettings settings);
+        Task<string> GetVersion(RTorrentSettings settings, CancellationToken cancellationToken = default);
+        Task<List<RTorrentTorrent>> GetTorrents(RTorrentSettings settings, CancellationToken cancellationToken = default);
 
-        void AddTorrentFromUrl(string torrentUrl, string label, RTorrentPriority priority, string directory, RTorrentSettings settings);
-        void AddTorrentFromFile(string fileName, byte[] fileContent, string label, RTorrentPriority priority, string directory, RTorrentSettings settings);
-        void RemoveTorrent(string hash, RTorrentSettings settings);
-        void SetTorrentLabel(string hash, string label, RTorrentSettings settings);
-        bool HasHashTorrent(string hash, RTorrentSettings settings);
-        void PushTorrentUniqueView(string hash, string view, RTorrentSettings settings);
+        Task AddTorrentFromUrl(string torrentUrl, string label, RTorrentPriority priority, string directory, RTorrentSettings settings, CancellationToken cancellationToken = default);
+        Task AddTorrentFromFile(string fileName, byte[] fileContent, string label, RTorrentPriority priority, string directory, RTorrentSettings settings, CancellationToken cancellationToken = default);
+        Task RemoveTorrent(string hash, RTorrentSettings settings, CancellationToken cancellationToken = default);
+        Task SetTorrentLabel(string hash, string label, RTorrentSettings settings, CancellationToken cancellationToken = default);
+        Task<bool> HasHashTorrent(string hash, RTorrentSettings settings, CancellationToken cancellationToken = default);
+        Task PushTorrentUniqueView(string hash, string view, RTorrentSettings settings, CancellationToken cancellationToken = default);
     }
 
     public class RTorrentProxy : IRTorrentProxy
@@ -32,17 +34,18 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
             _httpClient = httpClient;
         }
 
-        public string GetVersion(RTorrentSettings settings)
+        public async Task<string> GetVersion(RTorrentSettings settings, CancellationToken cancellationToken = default)
         {
-            var document = ExecuteRequest(settings, "system.client_version");
+            var document = await ExecuteRequest(settings, "system.client_version", cancellationToken);
 
             return document.Descendants("string").FirstOrDefault()?.Value ?? "0.0.0";
         }
 
-        public List<RTorrentTorrent> GetTorrents(RTorrentSettings settings)
+        public async Task<List<RTorrentTorrent>> GetTorrents(RTorrentSettings settings, CancellationToken cancellationToken = default)
         {
-            var document = ExecuteRequest(settings,
+            var document = await ExecuteRequest(settings,
                 "d.multicall2",
+                cancellationToken,
                 "",
                 "",
                 "d.name=", // string
@@ -67,7 +70,7 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
             return torrents;
         }
 
-        public void AddTorrentFromUrl(string torrentUrl, string label, RTorrentPriority priority, string directory, RTorrentSettings settings)
+        public async Task AddTorrentFromUrl(string torrentUrl, string label, RTorrentPriority priority, string directory, RTorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var args = new List<object> { "", torrentUrl };
             args.AddRange(GetCommands(label, priority, directory));
@@ -76,11 +79,11 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
 
             if (settings.AddStopped)
             {
-                response = ExecuteRequest(settings, "load.normal", args.ToArray());
+                response = await ExecuteRequest(settings, "load.normal", cancellationToken, args.ToArray());
             }
             else
             {
-                response = ExecuteRequest(settings, "load.start", args.ToArray());
+                response = await ExecuteRequest(settings, "load.start", cancellationToken, args.ToArray());
             }
 
             if (response.GetIntResponse() != 0)
@@ -89,7 +92,7 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
             }
         }
 
-        public void AddTorrentFromFile(string fileName, byte[] fileContent, string label, RTorrentPriority priority, string directory, RTorrentSettings settings)
+        public async Task AddTorrentFromFile(string fileName, byte[] fileContent, string label, RTorrentPriority priority, string directory, RTorrentSettings settings, CancellationToken cancellationToken = default)
         {
             var args = new List<object> { "", fileContent };
             args.AddRange(GetCommands(label, priority, directory));
@@ -98,11 +101,11 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
 
             if (settings.AddStopped)
             {
-                response = ExecuteRequest(settings, "load.raw", args.ToArray());
+                response = await ExecuteRequest(settings, "load.raw", cancellationToken, args.ToArray());
             }
             else
             {
-                response = ExecuteRequest(settings, "load.raw_start", args.ToArray());
+                response = await ExecuteRequest(settings, "load.raw_start", cancellationToken, args.ToArray());
             }
 
             if (response.GetIntResponse() != 0)
@@ -111,9 +114,9 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
             }
         }
 
-        public void SetTorrentLabel(string hash, string label, RTorrentSettings settings)
+        public async Task SetTorrentLabel(string hash, string label, RTorrentSettings settings, CancellationToken cancellationToken = default)
         {
-            var response = ExecuteRequest(settings, "d.custom1.set", hash, label);
+            var response = await ExecuteRequest(settings, "d.custom1.set", cancellationToken, hash, label);
 
             if (response.GetStringResponse() != label)
             {
@@ -121,9 +124,9 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
             }
         }
 
-        public void PushTorrentUniqueView(string hash, string view, RTorrentSettings settings)
+        public async Task PushTorrentUniqueView(string hash, string view, RTorrentSettings settings, CancellationToken cancellationToken = default)
         {
-            var response = ExecuteRequest(settings, "d.views.push_back_unique", hash, view);
+            var response = await ExecuteRequest(settings, "d.views.push_back_unique", cancellationToken, hash, view);
 
             if (response.GetIntResponse() != 0)
             {
@@ -131,21 +134,21 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
             }
         }
 
-        public void RemoveTorrent(string hash, RTorrentSettings settings)
+        public async Task RemoveTorrent(string hash, RTorrentSettings settings, CancellationToken cancellationToken = default)
         {
-            var response = ExecuteRequest(settings, "d.erase", hash);
+            var response = await ExecuteRequest(settings, "d.erase", cancellationToken, hash);
 
             if (response.GetIntResponse() != 0)
             {
-                throw new DownloadClientException("Could not remove torrent: {0}.", hash);
+                throw new DownloadClientException("Could not remove torrent: {0}.", cancellationToken, hash);
             }
         }
 
-        public bool HasHashTorrent(string hash, RTorrentSettings settings)
+        public async Task<bool> HasHashTorrent(string hash, RTorrentSettings settings, CancellationToken cancellationToken = default)
         {
             try
             {
-                var response = ExecuteRequest(settings, "d.name", hash);
+                var response = await ExecuteRequest(settings, "d.name", cancellationToken, hash);
                 var name = response.GetStringResponse();
 
                 if (name.IsNullOrWhiteSpace())
@@ -157,7 +160,7 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
 
                 return !metaTorrent;
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return false;
             }
@@ -185,7 +188,7 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
             return result.ToArray();
         }
 
-        private XDocument ExecuteRequest(RTorrentSettings settings, string methodName, params object[] args)
+        private async Task<XDocument> ExecuteRequest(RTorrentSettings settings, string methodName, CancellationToken cancellationToken = default, params object[] args)
         {
             var requestBuilder = new XmlRpcRequestBuilder(settings.UseSsl, settings.Host, settings.Port, settings.UrlBase)
             {
@@ -199,7 +202,7 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
 
             var request = requestBuilder.Call(methodName, args).Build();
 
-            var response = _httpClient.Execute(request);
+            var response = await _httpClient.ExecuteAsync(request, cancellationToken);
 
             var doc = XDocument.Parse(response.Content);
 

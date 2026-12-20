@@ -1,6 +1,7 @@
-using System;
 using System.Collections.Generic;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Extensions;
@@ -16,14 +17,14 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
         {
         }
 
-        public bool IsApiSupported(DownloadStationSettings settings)
+        public async Task<bool> IsApiSupported(DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            return GetApiInfo(settings) != null;
+            return await GetApiInfo(settings, cancellationToken) != null;
         }
 
-        public void AddTaskFromData(byte[] data, string filename, string downloadDirectory, DownloadStationSettings settings)
+        public async Task AddTaskFromData(byte[] data, string filename, string downloadDirectory, DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            var requestBuilder = BuildRequest(settings, "create", 2, HttpMethod.Post);
+            var requestBuilder = await BuildRequest(settings, "create", 2, HttpMethod.Post, cancellationToken);
 
             if (downloadDirectory.IsNotNullOrWhiteSpace())
             {
@@ -32,12 +33,12 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
 
             requestBuilder.AddFormUpload("file", filename, data);
 
-            var response = ProcessRequest<object>(requestBuilder, $"add task from data {filename}", settings);
+            var response = await ProcessRequest<object>(requestBuilder, $"add task from data {filename}", settings, cancellationToken);
         }
 
-        public void AddTaskFromUrl(string url, string downloadDirectory, DownloadStationSettings settings)
+        public async Task AddTaskFromUrl(string url, string downloadDirectory, DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            var requestBuilder = BuildRequest(settings, "create", 3);
+            var requestBuilder = await BuildRequest(settings, "create", 3, cancellationToken: cancellationToken);
             requestBuilder.AddQueryParam("uri", url);
 
             if (downloadDirectory.IsNotNullOrWhiteSpace())
@@ -45,34 +46,34 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
                 requestBuilder.AddQueryParam("destination", downloadDirectory);
             }
 
-            var response = ProcessRequest<object>(requestBuilder, $"add task from url {url}", settings);
+            var response = await ProcessRequest<object>(requestBuilder, $"add task from url {url}", settings, cancellationToken);
         }
 
-        public IEnumerable<DownloadStationTask> GetTasks(DownloadStationSettings settings)
+        public async Task<List<DownloadStationTask>> GetTasks(DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
             try
             {
-                var requestBuilder = BuildRequest(settings, "list", 1);
+                var requestBuilder = await BuildRequest(settings, "list", 1, cancellationToken: cancellationToken);
                 requestBuilder.AddQueryParam("additional", "detail,transfer");
 
-                var response = ProcessRequest<DownloadStationTaskInfoResponse>(requestBuilder, "get tasks", settings);
+                var response = await ProcessRequest<DownloadStationTaskInfoResponse>(requestBuilder, "get tasks", settings, cancellationToken);
 
                 return response.Data.Tasks;
             }
             catch (DownloadClientException e)
             {
                 _logger.Error(e);
-                return Array.Empty<DownloadStationTask>();
+                return [];
             }
         }
 
-        public void RemoveTask(string downloadId, DownloadStationSettings settings)
+        public async Task RemoveTask(string downloadId, DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            var requestBuilder = BuildRequest(settings, "delete", 1);
+            var requestBuilder = await BuildRequest(settings, "delete", 1, cancellationToken: cancellationToken);
             requestBuilder.AddQueryParam("id", downloadId);
             requestBuilder.AddQueryParam("force_complete", false);
 
-            var response = ProcessRequest<object>(requestBuilder, $"remove item {downloadId}", settings);
+            var response = await ProcessRequest<object>(requestBuilder, $"remove item {downloadId}", settings, cancellationToken);
         }
     }
 }

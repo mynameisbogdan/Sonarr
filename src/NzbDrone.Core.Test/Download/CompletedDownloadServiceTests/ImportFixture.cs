@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using FizzWare.NBuilder;
 using FluentAssertions;
 using Moq;
@@ -69,8 +71,8 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                   .Returns(new List<EpisodeHistory>());
 
             Mocker.GetMock<IProvideImportItemService>()
-                  .Setup(s => s.ProvideImportItem(It.IsAny<DownloadClientItem>(), It.IsAny<DownloadClientItem>()))
-                  .Returns<DownloadClientItem, DownloadClientItem>((i, p) => i);
+                  .Setup(s => s.ProvideImportItem(It.IsAny<DownloadClientItem>(), It.IsAny<DownloadClientItem>(), It.IsAny<CancellationToken>()))
+                  .ReturnsAsync((DownloadClientItem i, DownloadClientItem _, CancellationToken _) => i);
 
             Mocker.GetMock<IEpisodeService>()
                 .Setup(s => s.GetEpisodes(It.IsAny<IEnumerable<int>>()))
@@ -138,7 +140,7 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
         }
 
         [Test]
-        public void should_not_mark_as_imported_if_all_files_were_rejected()
+        public async Task should_not_mark_as_imported_if_all_files_were_rejected()
         {
             Mocker.GetMock<IDownloadedEpisodesImportService>()
                 .Setup(v => v.ProcessPath(It.IsAny<string>(), It.IsAny<ImportMode>(), It.IsAny<Series>(), It.IsAny<DownloadClientItem>()))
@@ -157,7 +159,7 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                         "Test Failure")
                 });
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             Mocker.GetMock<IEventAggregator>()
                 .Verify(v => v.PublishEvent<DownloadCompletedEvent>(It.IsAny<DownloadCompletedEvent>()), Times.Never());
@@ -166,7 +168,7 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
         }
 
         [Test]
-        public void should_not_mark_as_imported_if_no_episodes_were_parsed()
+        public async Task should_not_mark_as_imported_if_no_episodes_were_parsed()
         {
             Mocker.GetMock<IDownloadedEpisodesImportService>()
                   .Setup(v => v.ProcessPath(It.IsAny<string>(), It.IsAny<ImportMode>(), It.IsAny<Series>(), It.IsAny<DownloadClientItem>()))
@@ -185,13 +187,13 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
 
             _trackedDownload.RemoteEpisode.Episodes.Clear();
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             AssertNotImported();
         }
 
         [Test]
-        public void should_not_mark_as_imported_if_all_files_were_skipped()
+        public async Task should_not_mark_as_imported_if_all_files_were_skipped()
         {
             Mocker.GetMock<IDownloadedEpisodesImportService>()
                   .Setup(v => v.ProcessPath(It.IsAny<string>(), It.IsAny<ImportMode>(), It.IsAny<Series>(), It.IsAny<DownloadClientItem>()))
@@ -201,13 +203,13 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                                new ImportResult(new ImportDecision(new LocalEpisode { Path = @"C:\TestPath\Droned.S01E02.mkv", Episodes = { _episode2 } }), "Test Failure")
                            });
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             AssertNotImported();
         }
 
         [Test]
-        public void should_not_mark_as_imported_if_some_of_episodes_were_not_imported()
+        public async Task should_not_mark_as_imported_if_some_of_episodes_were_not_imported()
         {
             _trackedDownload.RemoteEpisode.Episodes = new List<Episode>
             {
@@ -229,13 +231,13 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                   .Setup(s => s.FindByDownloadId(It.IsAny<string>()))
                   .Returns(new List<EpisodeHistory>());
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             AssertNotImported();
         }
 
         [Test]
-        public void should_not_mark_as_imported_if_some_of_episodes_were_not_imported_including_history()
+        public async Task should_not_mark_as_imported_if_some_of_episodes_were_not_imported_including_history()
         {
             _trackedDownload.RemoteEpisode.Episodes = new List<Episode>
                                                       {
@@ -264,13 +266,13 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                   .Setup(s => s.IsImported(_trackedDownload, history))
                   .Returns(true);
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             AssertNotImported();
         }
 
         [Test]
-        public void should_mark_as_imported_if_all_episodes_were_imported()
+        public async Task should_mark_as_imported_if_all_episodes_were_imported()
         {
             var episode1 = new Episode { Id = 1 };
             var episode2 = new Episode { Id = 2 };
@@ -289,13 +291,13 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                                        new LocalEpisode { Path = @"C:\TestPath\Droned.S01E02.mkv", Episodes = new List<Episode> { episode2 } }))
                            });
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             AssertImported();
         }
 
         [Test]
-        public void should_mark_as_imported_if_all_episodes_were_imported_including_history()
+        public async Task should_mark_as_imported_if_all_episodes_were_imported_including_history()
         {
             var episode1 = new Episode { Id = 1 };
             var episode2 = new Episode { Id = 2 };
@@ -333,19 +335,19 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                   .Setup(s => s.IsImported(It.IsAny<TrackedDownload>(), It.IsAny<List<EpisodeHistory>>()))
                   .Returns(true);
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             AssertImported();
         }
 
         [Test]
-        public void should_not_mark_multi_season_download_as_imported_if_only_first_season_was_imported()
+        public async Task should_not_mark_multi_season_download_as_imported_if_only_first_season_was_imported()
         {
             var episodes = GivenMultiSeasonDownload();
 
             GivenImportedEpisodes(episodes.Where(e => e.SeasonNumber == 1));
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             AssertNotImported();
 
@@ -353,19 +355,19 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
         }
 
         [Test]
-        public void should_mark_multi_season_download_as_imported_if_all_seasons_were_imported()
+        public async Task should_mark_multi_season_download_as_imported_if_all_seasons_were_imported()
         {
             var episodes = GivenMultiSeasonDownload();
 
             GivenImportedEpisodes(episodes);
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             AssertImported();
         }
 
         [Test]
-        public void should_mark_as_imported_if_double_episode_file_is_imported()
+        public async Task should_mark_as_imported_if_double_episode_file_is_imported()
         {
             var episode1 = new Episode { Id = 1 };
             var episode2 = new Episode { Id = 2 };
@@ -380,13 +382,13 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                                        new LocalEpisode { Path = @"C:\TestPath\Droned.S01E01-E02.mkv", Episodes = new List<Episode> { episode1, episode2 } }))
                            });
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             AssertImported();
         }
 
         [Test]
-        public void should_mark_as_imported_if_all_episodes_were_imported_but_extra_files_were_not()
+        public async Task should_mark_as_imported_if_all_episodes_were_imported_but_extra_files_were_not()
         {
             GivenSeriesMatch();
 
@@ -403,13 +405,13 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                                new ImportResult(new ImportDecision(new LocalEpisode { Path = @"C:\TestPath\Droned.S01E01.mkv" }), "Test Failure")
                            });
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             AssertImported();
         }
 
         [Test]
-        public void should_mark_as_imported_if_the_download_can_be_tracked_using_the_source_seriesid()
+        public async Task should_mark_as_imported_if_the_download_can_be_tracked_using_the_source_seriesid()
         {
             GivenABadlyNamedDownload();
 
@@ -424,13 +426,13 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                   .Setup(v => v.GetSeries(It.IsAny<int>()))
                   .Returns(BuildRemoteEpisode().Series);
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             AssertImported();
         }
 
         [Test]
-        public void should_block_import_and_publish_manual_interaction_event_for_dangerous_file_that_is_not_failed()
+        public async Task should_block_import_and_publish_manual_interaction_event_for_dangerous_file_that_is_not_failed()
         {
             Mocker.GetMock<IDownloadedEpisodesImportService>()
                   .Setup(v => v.ProcessPath(It.IsAny<string>(), It.IsAny<ImportMode>(), It.IsAny<Series>(), It.IsAny<DownloadClientItem>()))
@@ -448,7 +450,7 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                   .Callback<TrackedDownload, ImportResult>((td, ir) => td.Warn(new TrackedDownloadStatusMessage(td.DownloadItem.Title, ir.Errors)))
                   .Returns(true);
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             _trackedDownload.State.Should().Be(TrackedDownloadState.ImportBlocked);
 
@@ -457,7 +459,7 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
         }
 
         [Test]
-        public void should_fail_download_when_nothing_was_imported_and_download_client_reports_a_rejected_file()
+        public async Task should_fail_download_when_nothing_was_imported_and_download_client_reports_a_rejected_file()
         {
             GivenNoFilesToImport();
             GivenDownloadClientFiles("Drone.S01E01.HDTV/Drone.S01E01.HDTV.bat");
@@ -471,14 +473,14 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                   .Callback<TrackedDownload, ImportResult>((td, _) => td.Fail())
                   .Returns(true);
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             _trackedDownload.State.Should().Be(TrackedDownloadState.FailedPending);
             _trackedDownload.DownloadItem.CanBeRemoved.Should().BeTrue();
         }
 
         [Test]
-        public void should_block_import_when_download_client_reports_a_rejected_file_that_is_not_failed()
+        public async Task should_block_import_when_download_client_reports_a_rejected_file_that_is_not_failed()
         {
             GivenNoFilesToImport();
             GivenDownloadClientFiles("Drone.S01E01.HDTV/Drone.S01E01.HDTV.bat");
@@ -492,7 +494,7 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                   .Callback<TrackedDownload, ImportResult>((td, ir) => td.Warn(new TrackedDownloadStatusMessage(td.DownloadItem.Title, ir.Errors)))
                   .Returns(true);
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             _trackedDownload.State.Should().Be(TrackedDownloadState.ImportBlocked);
 
@@ -501,12 +503,12 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
         }
 
         [Test]
-        public void should_warn_when_nothing_was_imported_and_download_client_files_are_not_rejected()
+        public async Task should_warn_when_nothing_was_imported_and_download_client_files_are_not_rejected()
         {
             GivenNoFilesToImport();
             GivenDownloadClientFiles("Drone.S01E01.HDTV/Drone.S01E01.HDTV.mkv");
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             _trackedDownload.State.Should().Be(TrackedDownloadState.ImportPending);
             _trackedDownload.Status.Should().Be(TrackedDownloadStatus.Warning);
@@ -516,7 +518,7 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
         }
 
         [Test]
-        public void should_warn_when_download_client_reports_a_rejected_file_that_is_not_processed()
+        public async Task should_warn_when_download_client_reports_a_rejected_file_that_is_not_processed()
         {
             GivenNoFilesToImport();
             GivenDownloadClientFiles("Drone.S01E01.HDTV/Drone.S01E01.HDTV.bat");
@@ -531,14 +533,14 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                   .Setup(s => s.Process(It.IsAny<TrackedDownload>(), It.IsAny<ImportResult>()))
                   .Returns(false);
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             _trackedDownload.State.Should().Be(TrackedDownloadState.ImportPending);
             _trackedDownload.Status.Should().Be(TrackedDownloadStatus.Warning);
         }
 
         [Test]
-        public void should_not_check_download_client_files_when_files_were_imported()
+        public async Task should_not_check_download_client_files_when_files_were_imported()
         {
             Mocker.GetMock<IDownloadedEpisodesImportService>()
                   .Setup(v => v.ProcessPath(It.IsAny<string>(), It.IsAny<ImportMode>(), It.IsAny<Series>(), It.IsAny<DownloadClientItem>()))
@@ -547,7 +549,7 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                                new ImportResult(new ImportDecision(new LocalEpisode { Path = @"C:\TestPath\Droned.S01E01.mkv", Episodes = new List<Episode> { _episode1 } }))
                            });
 
-            Subject.Import(_trackedDownload);
+            await Subject.Import(_trackedDownload);
 
             Mocker.GetMock<IDownloadClient>()
                   .Verify(v => v.GetFiles(It.IsAny<DownloadClientItem>()), Times.Never());
@@ -564,7 +566,7 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
         {
             Mocker.GetMock<IDownloadClient>()
                   .Setup(v => v.GetFiles(It.IsAny<DownloadClientItem>()))
-                  .Returns(files.Select(f => new DownloadClientFile { RelativePath = f }).ToList());
+                  .Returns(files.Select(f => new DownloadClientFile { RelativePath = f }).ToAsyncEnumerable());
         }
 
         private void AssertNotImported()

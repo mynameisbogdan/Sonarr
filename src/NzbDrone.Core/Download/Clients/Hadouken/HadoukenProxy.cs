@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Http;
 using NzbDrone.Common.Serializer;
@@ -10,13 +12,13 @@ namespace NzbDrone.Core.Download.Clients.Hadouken
 {
     public interface IHadoukenProxy
     {
-        HadoukenSystemInfo GetSystemInfo(HadoukenSettings settings);
-        HadoukenTorrent[] GetTorrents(HadoukenSettings settings);
-        IReadOnlyDictionary<string, object> GetConfig(HadoukenSettings settings);
-        string AddTorrentFile(HadoukenSettings settings, byte[] fileContent);
-        void AddTorrentUri(HadoukenSettings settings, string torrentUrl);
-        void RemoveTorrent(HadoukenSettings settings, string downloadId);
-        void RemoveTorrentAndData(HadoukenSettings settings, string downloadId);
+        Task<HadoukenSystemInfo> GetSystemInfo(HadoukenSettings settings, CancellationToken cancellationToken = default);
+        Task<HadoukenTorrent[]> GetTorrents(HadoukenSettings settings, CancellationToken cancellationToken = default);
+        Task<IReadOnlyDictionary<string, object>> GetConfig(HadoukenSettings settings, CancellationToken cancellationToken = default);
+        Task<string> AddTorrentFile(HadoukenSettings settings, byte[] fileContent, CancellationToken cancellationToken = default);
+        Task AddTorrentUri(HadoukenSettings settings, string torrentUrl, CancellationToken cancellationToken = default);
+        Task RemoveTorrent(HadoukenSettings settings, string downloadId, CancellationToken cancellationToken = default);
+        Task RemoveTorrentAndData(HadoukenSettings settings, string downloadId, CancellationToken cancellationToken = default);
     }
 
     public class HadoukenProxy : IHadoukenProxy
@@ -30,44 +32,44 @@ namespace NzbDrone.Core.Download.Clients.Hadouken
             _logger = logger;
         }
 
-        public HadoukenSystemInfo GetSystemInfo(HadoukenSettings settings)
+        public async Task<HadoukenSystemInfo> GetSystemInfo(HadoukenSettings settings, CancellationToken cancellationToken = default)
         {
-            return ProcessRequest<HadoukenSystemInfo>(settings, "core.getSystemInfo");
+            return await ProcessRequest<HadoukenSystemInfo>(settings, "core.getSystemInfo", cancellationToken);
         }
 
-        public HadoukenTorrent[] GetTorrents(HadoukenSettings settings)
+        public async Task<HadoukenTorrent[]> GetTorrents(HadoukenSettings settings, CancellationToken cancellationToken = default)
         {
-            var result = ProcessRequest<HadoukenTorrentResponse>(settings, "webui.list");
+            var result = await ProcessRequest<HadoukenTorrentResponse>(settings, "webui.list", cancellationToken);
 
             return GetTorrents(result.Torrents);
         }
 
-        public IReadOnlyDictionary<string, object> GetConfig(HadoukenSettings settings)
+        public async Task<IReadOnlyDictionary<string, object>> GetConfig(HadoukenSettings settings, CancellationToken cancellationToken = default)
         {
-            return ProcessRequest<IReadOnlyDictionary<string, object>>(settings, "webui.getSettings");
+            return await ProcessRequest<IReadOnlyDictionary<string, object>>(settings, "webui.getSettings", cancellationToken);
         }
 
-        public string AddTorrentFile(HadoukenSettings settings, byte[] fileContent)
+        public Task<string> AddTorrentFile(HadoukenSettings settings, byte[] fileContent, CancellationToken cancellationToken = default)
         {
-            return ProcessRequest<string>(settings, "webui.addTorrent", "file", Convert.ToBase64String(fileContent), new { label = settings.Category });
+            return ProcessRequest<string>(settings, "webui.addTorrent", cancellationToken, "file", Convert.ToBase64String(fileContent), new { label = settings.Category });
         }
 
-        public void AddTorrentUri(HadoukenSettings settings, string torrentUrl)
+        public async Task AddTorrentUri(HadoukenSettings settings, string torrentUrl, CancellationToken cancellationToken = default)
         {
-            ProcessRequest<string>(settings, "webui.addTorrent", "url", torrentUrl, new { label = settings.Category });
+            await ProcessRequest<string>(settings, "webui.addTorrent", cancellationToken, "url", torrentUrl, new { label = settings.Category });
         }
 
-        public void RemoveTorrent(HadoukenSettings settings, string downloadId)
+        public async Task RemoveTorrent(HadoukenSettings settings, string downloadId, CancellationToken cancellationToken = default)
         {
-            ProcessRequest<bool>(settings, "webui.perform", "remove", new string[] { downloadId });
+            await ProcessRequest<bool>(settings, "webui.perform", cancellationToken, "remove", new string[] { downloadId });
         }
 
-        public void RemoveTorrentAndData(HadoukenSettings settings, string downloadId)
+        public async Task RemoveTorrentAndData(HadoukenSettings settings, string downloadId, CancellationToken cancellationToken = default)
         {
-            ProcessRequest<bool>(settings, "webui.perform", "removedata", new string[] { downloadId });
+            await ProcessRequest<bool>(settings, "webui.perform", cancellationToken, "removedata", new string[] { downloadId });
         }
 
-        private T ProcessRequest<T>(HadoukenSettings settings, string method, params object[] parameters)
+        private async Task<T> ProcessRequest<T>(HadoukenSettings settings, string method, CancellationToken cancellationToken = default, params object[] parameters)
         {
             var baseUrl = HttpRequestBuilder.BuildBaseUrl(settings.UseSsl, settings.Host, settings.Port, settings.UrlBase);
             baseUrl = HttpUri.CombinePath(baseUrl, "api");
@@ -82,7 +84,7 @@ namespace NzbDrone.Core.Download.Clients.Hadouken
 
             try
             {
-                response = _httpClient.Execute(httpRequest);
+                response = await _httpClient.ExecuteAsync(httpRequest, cancellationToken);
             }
             catch (HttpException ex)
             {
@@ -151,7 +153,7 @@ namespace NzbDrone.Core.Download.Clients.Hadouken
                     SavePath = Convert.ToString(item[26])
                 };
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Failed to map Hadouken torrent data.");
             }

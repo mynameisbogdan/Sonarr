@@ -35,7 +35,7 @@ namespace NzbDrone.Core.HealthCheck.Checks
                 downloadClients = _provideDownloadClient.GetDownloadClients().Select(v => new ImportMechanismCheckStatus
                 {
                     DownloadClient = v,
-                    Status = v.GetStatus()
+                    Status = v.GetStatus().GetAwaiter().GetResult()
                 }).ToList();
             }
             catch (Exception)

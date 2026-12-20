@@ -4,6 +4,8 @@ using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using NLog;
 using NzbDrone.Common.Cache;
@@ -16,16 +18,16 @@ namespace NzbDrone.Core.Download.Clients.Transmission
 {
     public interface ITransmissionProxy
     {
-        IReadOnlyCollection<TransmissionTorrent> GetTorrents(IReadOnlyCollection<string> hashStrings, TransmissionSettings settings);
-        void AddTorrentFromUrl(string torrentUrl, string downloadDirectory, TransmissionSettings settings);
-        void AddTorrentFromData(byte[] torrentData, string downloadDirectory, TransmissionSettings settings);
-        void SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, TransmissionSettings settings);
-        TransmissionConfig GetConfig(TransmissionSettings settings);
-        string GetProtocolVersion(TransmissionSettings settings);
-        string GetClientVersion(TransmissionSettings settings, bool force = false);
-        void RemoveTorrent(string hash, bool removeData, TransmissionSettings settings);
-        void MoveTorrentToTopInQueue(string hashString, TransmissionSettings settings);
-        void SetTorrentLabels(string hash, IEnumerable<string> labels, TransmissionSettings settings);
+        Task<IReadOnlyCollection<TransmissionTorrent>> GetTorrents(IReadOnlyCollection<string> hashStrings, TransmissionSettings settings, CancellationToken cancellationToken = default);
+        Task AddTorrentFromUrl(string torrentUrl, string downloadDirectory, TransmissionSettings settings, CancellationToken cancellationToken = default);
+        Task AddTorrentFromData(byte[] torrentData, string downloadDirectory, TransmissionSettings settings, CancellationToken cancellationToken = default);
+        Task SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, TransmissionSettings settings, CancellationToken cancellationToken = default);
+        Task<TransmissionConfig> GetConfig(TransmissionSettings settings, CancellationToken cancellationToken = default);
+        Task<string> GetProtocolVersion(TransmissionSettings settings, CancellationToken cancellationToken = default);
+        Task<string> GetClientVersion(TransmissionSettings settings, bool force = false, CancellationToken cancellationToken = default);
+        Task RemoveTorrent(string hash, bool removeData, TransmissionSettings settings, CancellationToken cancellationToken = default);
+        Task MoveTorrentToTopInQueue(string hashString, TransmissionSettings settings, CancellationToken cancellationToken = default);
+        Task SetTorrentLabels(string hash, IEnumerable<string> labels, TransmissionSettings settings, CancellationToken cancellationToken = default);
     }
 
     public class TransmissionProxy : ITransmissionProxy
@@ -45,16 +47,16 @@ namespace NzbDrone.Core.Download.Clients.Transmission
             _versionCache = cacheManager.GetCache<string>(GetType(), "versions");
         }
 
-        public IReadOnlyCollection<TransmissionTorrent> GetTorrents(IReadOnlyCollection<string> hashStrings, TransmissionSettings settings)
+        public async Task<IReadOnlyCollection<TransmissionTorrent>> GetTorrents(IReadOnlyCollection<string> hashStrings, TransmissionSettings settings, CancellationToken cancellationToken = default)
         {
-            var result = GetTorrentStatus(hashStrings, settings);
+            var result = await GetTorrentStatus(hashStrings, settings, cancellationToken);
 
             var torrents = ((JArray)result.Arguments["torrents"]).ToObject<ReadOnlyCollection<TransmissionTorrent>>();
 
             return torrents;
         }
 
-        public void AddTorrentFromUrl(string torrentUrl, string downloadDirectory, TransmissionSettings settings)
+        public async Task AddTorrentFromUrl(string torrentUrl, string downloadDirectory, TransmissionSettings settings, CancellationToken cancellationToken = default)
         {
             var arguments = new Dictionary<string, object>
             {
@@ -72,10 +74,10 @@ namespace NzbDrone.Core.Download.Clients.Transmission
                 arguments.Add("labels", new List<string> { settings.TvCategory });
             }
 
-            ProcessRequest("torrent-add", arguments, settings);
+            await ProcessRequest("torrent-add", arguments, settings, cancellationToken);
         }
 
-        public void AddTorrentFromData(byte[] torrentData, string downloadDirectory, TransmissionSettings settings)
+        public async Task AddTorrentFromData(byte[] torrentData, string downloadDirectory, TransmissionSettings settings, CancellationToken cancellationToken = default)
         {
             var arguments = new Dictionary<string, object>
             {
@@ -93,10 +95,10 @@ namespace NzbDrone.Core.Download.Clients.Transmission
                 arguments.Add("labels", new List<string> { settings.TvCategory });
             }
 
-            ProcessRequest("torrent-add", arguments, settings);
+            await ProcessRequest("torrent-add", arguments, settings, cancellationToken);
         }
 
-        public void SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, TransmissionSettings settings)
+        public async Task SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, TransmissionSettings settings, CancellationToken cancellationToken = default)
         {
             if (seedConfiguration == null)
             {
@@ -126,17 +128,17 @@ namespace NzbDrone.Core.Download.Clients.Transmission
                 return;
             }
 
-            ProcessRequest("torrent-set", arguments, settings);
+            await ProcessRequest("torrent-set", arguments, settings, cancellationToken);
         }
 
-        public string GetProtocolVersion(TransmissionSettings settings)
+        public async Task<string> GetProtocolVersion(TransmissionSettings settings, CancellationToken cancellationToken = default)
         {
-            var config = GetConfig(settings);
+            var config = await GetConfig(settings, cancellationToken);
 
             return config.RpcVersion;
         }
 
-        public string GetClientVersion(TransmissionSettings settings, bool force = false)
+        public async Task<string> GetClientVersion(TransmissionSettings settings, bool force = false, CancellationToken cancellationToken = default)
         {
             var cacheKey = $"version:{$"{GetBaseUrl(settings)}:{settings.Password}".SHA256Hash()}";
 
@@ -145,18 +147,18 @@ namespace NzbDrone.Core.Download.Clients.Transmission
                 _versionCache.Remove(cacheKey);
             }
 
-            return _versionCache.Get(cacheKey, () => GetConfig(settings).Version, TimeSpan.FromHours(6));
+            return await _versionCache.GetAsync(cacheKey, async token => (await GetConfig(settings, token)).Version, TimeSpan.FromHours(6), cancellationToken);
         }
 
-        public TransmissionConfig GetConfig(TransmissionSettings settings)
+        public async Task<TransmissionConfig> GetConfig(TransmissionSettings settings, CancellationToken cancellationToken = default)
         {
             // Gets the transmission version.
-            var result = GetSessionVariables(settings);
+            var result = await GetSessionVariables(settings, cancellationToken);
 
             return Json.Deserialize<TransmissionConfig>(result.Arguments.ToJson());
         }
 
-        public void RemoveTorrent(string hashString, bool removeData, TransmissionSettings settings)
+        public async Task RemoveTorrent(string hashString, bool removeData, TransmissionSettings settings, CancellationToken cancellationToken = default)
         {
             var arguments = new Dictionary<string, object>
             {
@@ -164,20 +166,20 @@ namespace NzbDrone.Core.Download.Clients.Transmission
                 { "delete-local-data", removeData }
             };
 
-            ProcessRequest("torrent-remove", arguments, settings);
+            await ProcessRequest("torrent-remove", arguments, settings, cancellationToken);
         }
 
-        public void MoveTorrentToTopInQueue(string hashString, TransmissionSettings settings)
+        public async Task MoveTorrentToTopInQueue(string hashString, TransmissionSettings settings, CancellationToken cancellationToken = default)
         {
             var arguments = new Dictionary<string, object>
             {
                 { "ids", new List<string> { hashString } }
             };
 
-            ProcessRequest("queue-move-top", arguments, settings);
+            await ProcessRequest("queue-move-top", arguments, settings, cancellationToken);
         }
 
-        public void SetTorrentLabels(string hash, IEnumerable<string> labels, TransmissionSettings settings)
+        public async Task SetTorrentLabels(string hash, IEnumerable<string> labels, TransmissionSettings settings, CancellationToken cancellationToken = default)
         {
             var arguments = new Dictionary<string, object>
             {
@@ -185,22 +187,22 @@ namespace NzbDrone.Core.Download.Clients.Transmission
                 { "labels", labels.ToImmutableHashSet() }
             };
 
-            ProcessRequest("torrent-set", arguments, settings);
+            await ProcessRequest("torrent-set", arguments, settings, cancellationToken);
         }
 
-        private TransmissionResponse GetSessionVariables(TransmissionSettings settings)
+        private async Task<TransmissionResponse> GetSessionVariables(TransmissionSettings settings, CancellationToken cancellationToken = default)
         {
             // Retrieve transmission information such as the default download directory, bandwidth throttling and seed ratio.
 
-            return ProcessRequest("session-get", null, settings);
+            return await ProcessRequest("session-get", null, settings, cancellationToken);
         }
 
-        private TransmissionResponse GetSessionStatistics(TransmissionSettings settings)
+        private async Task<TransmissionResponse> GetSessionStatistics(TransmissionSettings settings, CancellationToken cancellationToken = default)
         {
-            return ProcessRequest("session-stats", null, settings);
+            return await ProcessRequest("session-stats", null, settings, cancellationToken);
         }
 
-        private TransmissionResponse GetTorrentStatus(IEnumerable<string> hashStrings, TransmissionSettings settings)
+        private async Task<TransmissionResponse> GetTorrentStatus(IEnumerable<string> hashStrings, TransmissionSettings settings, CancellationToken cancellationToken = default)
         {
             var fields = new List<string>
             {
@@ -237,7 +239,7 @@ namespace NzbDrone.Core.Download.Clients.Transmission
                 arguments.Add("ids", hashStrings);
             }
 
-            var result = ProcessRequest("torrent-get", arguments, settings);
+            var result = await ProcessRequest("torrent-get", arguments, settings, cancellationToken);
 
             return result;
         }
@@ -260,7 +262,7 @@ namespace NzbDrone.Core.Download.Clients.Transmission
             return requestBuilder;
         }
 
-        private void AuthenticateClient(HttpRequestBuilder requestBuilder, TransmissionSettings settings, bool reauthenticate = false)
+        private async Task AuthenticateClient(HttpRequestBuilder requestBuilder, TransmissionSettings settings, bool reauthenticate = false, CancellationToken cancellationToken = default)
         {
             var authKey = $"{requestBuilder.BaseUrl}:{settings.Password}";
 
@@ -273,7 +275,7 @@ namespace NzbDrone.Core.Download.Clients.Transmission
                 var authLoginRequest = BuildRequest(settings).Build();
                 authLoginRequest.SuppressHttpError = true;
 
-                var response = _httpClient.Execute(authLoginRequest);
+                var response = await _httpClient.ExecuteAsync(authLoginRequest, cancellationToken);
 
                 switch (response.StatusCode)
                 {
@@ -304,7 +306,7 @@ namespace NzbDrone.Core.Download.Clients.Transmission
             requestBuilder.SetHeader("X-Transmission-Session-Id", sessionId);
         }
 
-        public TransmissionResponse ProcessRequest(string action, object arguments, TransmissionSettings settings)
+        public async Task<TransmissionResponse> ProcessRequest(string action, object arguments, TransmissionSettings settings, CancellationToken cancellationToken = default)
         {
             try
             {
@@ -312,7 +314,7 @@ namespace NzbDrone.Core.Download.Clients.Transmission
                 requestBuilder.Headers.ContentType = "application/json";
                 requestBuilder.SuppressHttpError = true;
 
-                AuthenticateClient(requestBuilder, settings);
+                await AuthenticateClient(requestBuilder, settings, cancellationToken: cancellationToken);
 
                 var request = requestBuilder.Post().Build();
 
@@ -327,18 +329,18 @@ namespace NzbDrone.Core.Download.Clients.Transmission
                 request.SetContent(data.ToJson());
                 request.ContentSummary = string.Format("{0}(...)", action);
 
-                var response = _httpClient.Execute(request);
+                var response = await _httpClient.ExecuteAsync(request, cancellationToken);
 
                 if (response.StatusCode == HttpStatusCode.Conflict)
                 {
-                    AuthenticateClient(requestBuilder, settings, true);
+                    await AuthenticateClient(requestBuilder, settings, true, cancellationToken);
 
                     request = requestBuilder.Post().Build();
 
                     request.SetContent(data.ToJson());
                     request.ContentSummary = string.Format("{0}(...)", action);
 
-                    response = _httpClient.Execute(request);
+                    response = await _httpClient.ExecuteAsync(request, cancellationToken);
                 }
                 else if (response.StatusCode == HttpStatusCode.Unauthorized)
                 {

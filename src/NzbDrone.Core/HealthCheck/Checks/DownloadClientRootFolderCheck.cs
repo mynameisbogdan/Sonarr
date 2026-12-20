@@ -47,7 +47,7 @@ namespace NzbDrone.Core.HealthCheck.Checks
             {
                 try
                 {
-                    var status = client.GetStatus();
+                    var status = client.GetStatus().GetAwaiter().GetResult();
                     var folders = rootFolders.Where(r => status.OutputRootFolders.Any(folder => r.Path.PathEquals(folder.FullPath) || r.Path.IsParentPath(folder.FullPath)));
 
                     foreach (var folder in folders)

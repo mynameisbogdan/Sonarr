@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using NzbDrone.Common.Extensions;
@@ -73,7 +75,7 @@ namespace Sonarr.Api.V3.Queue
         }
 
         [RestDeleteById]
-        public void RemoveAction(int id, bool removeFromClient = true, bool blocklist = false, bool skipRedownload = false, bool changeCategory = false)
+        public async Task RemoveAction(int id, bool removeFromClient = true, bool blocklist = false, bool skipRedownload = false, bool changeCategory = false, CancellationToken cancellationToken = default)
         {
             var pendingRelease = _pendingReleaseService.FindPendingQueueItemObsolete(id);
 
@@ -91,12 +93,12 @@ namespace Sonarr.Api.V3.Queue
                 throw new NotFoundException();
             }
 
-            Remove(trackedDownload, removeFromClient, blocklist, skipRedownload, changeCategory);
+            await Remove(trackedDownload, removeFromClient, blocklist, skipRedownload, changeCategory, cancellationToken);
             _trackedDownloadService.StopTracking(trackedDownload.DownloadItem.DownloadId);
         }
 
         [HttpDelete("bulk")]
-        public object RemoveMany([FromBody] QueueBulkResource resource, [FromQuery] bool removeFromClient = true, [FromQuery] bool blocklist = false, [FromQuery] bool skipRedownload = false, [FromQuery] bool changeCategory = false)
+        public async Task<object> RemoveMany([FromBody] QueueBulkResource resource, [FromQuery] bool removeFromClient = true, [FromQuery] bool blocklist = false, [FromQuery] bool skipRedownload = false, [FromQuery] bool changeCategory = false, CancellationToken cancellationToken = default)
         {
             var trackedDownloadIds = new List<string>();
             var pendingToRemove = new List<NzbDrone.Core.Queue.Queue>();
@@ -127,7 +129,7 @@ namespace Sonarr.Api.V3.Queue
 
             foreach (var trackedDownload in trackedToRemove.DistinctBy(t => t.DownloadItem.DownloadId))
             {
-                Remove(trackedDownload, removeFromClient, blocklist, skipRedownload, changeCategory);
+                await Remove(trackedDownload, removeFromClient, blocklist, skipRedownload, changeCategory, cancellationToken);
                 trackedDownloadIds.Add(trackedDownload.DownloadItem.DownloadId);
             }
 
@@ -330,7 +332,7 @@ namespace Sonarr.Api.V3.Queue
             _pendingReleaseService.RemovePendingQueueItemsObsolete(pendingRelease.Id);
         }
 
-        private TrackedDownload Remove(TrackedDownload trackedDownload, bool removeFromClient, bool blocklist, bool skipRedownload, bool changeCategory)
+        private async Task<TrackedDownload> Remove(TrackedDownload trackedDownload, bool removeFromClient, bool blocklist, bool skipRedownload, bool changeCategory, CancellationToken cancellationToken = default)
         {
             if (removeFromClient)
             {
@@ -341,7 +343,7 @@ namespace Sonarr.Api.V3.Queue
                     throw new BadRequestException();
                 }
 
-                downloadClient.RemoveItem(trackedDownload.DownloadItem, true);
+                await downloadClient.RemoveItem(trackedDownload.DownloadItem, true, cancellationToken);
             }
             else if (changeCategory)
             {
@@ -357,7 +359,7 @@ namespace Sonarr.Api.V3.Queue
                     throw new BadRequestException($"Queue item with ID {trackedDownload.DownloadItem.DownloadId} does not support category changing.");
                 }
 
-                downloadClient.MarkItemAsImported(trackedDownload.DownloadItem);
+                await downloadClient.MarkItemAsImported(trackedDownload.DownloadItem, cancellationToken);
             }
 
             if (blocklist)

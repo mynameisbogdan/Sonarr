@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Threading;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Common.Disk;
@@ -56,11 +58,11 @@ namespace NzbDrone.Core.Test.HealthCheck.Checks
             _downloadClient.Setup(s => s.Definition)
                 .Returns(new DownloadClientDefinition { Name = "Test" });
 
-            _downloadClient.Setup(s => s.GetItems())
-                .Returns(new List<DownloadClientItem> { _downloadItem });
+            _downloadClient.Setup(s => s.GetItems(It.IsAny<CancellationToken>()))
+                .Returns(new List<DownloadClientItem> { _downloadItem }.ToAsyncEnumerable());
 
-            _downloadClient.Setup(s => s.GetStatus())
-                .Returns(_clientStatus);
+            _downloadClient.Setup(s => s.GetStatus(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(_clientStatus);
 
             Mocker.GetMock<IProvideDownloadClient>()
                   .Setup(s => s.GetDownloadClients(It.IsAny<bool>()))

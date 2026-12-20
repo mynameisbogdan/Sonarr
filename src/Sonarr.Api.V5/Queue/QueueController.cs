@@ -68,7 +68,7 @@ namespace Sonarr.Api.V5.Queue
         }
 
         [RestDeleteById]
-        public Results<NoContent, NotFound> RemoveAction(int id, [FromQuery] QueueRemovalMethod? removalMethod, [FromQuery] QueueBlocklistMethod? blocklistMethod, [FromQuery] string? message = null)
+        public async Task<Results<NoContent, NotFound>> RemoveAction(int id, [FromQuery] QueueRemovalMethod? removalMethod, [FromQuery] QueueBlocklistMethod? blocklistMethod, [FromQuery] string? message = null, CancellationToken cancellationToken = default)
         {
             ValidateRemovalOptions(removalMethod, blocklistMethod);
 
@@ -88,7 +88,7 @@ namespace Sonarr.Api.V5.Queue
                 throw new NotFoundException();
             }
 
-            Remove(trackedDownload, message, removalMethod.Value, blocklistMethod.Value);
+            await Remove(trackedDownload, message, removalMethod.Value, blocklistMethod.Value, cancellationToken);
             _trackedDownloadService.StopTracking(trackedDownload.DownloadItem.DownloadId);
 
             return TypedResults.NoContent();
@@ -96,7 +96,7 @@ namespace Sonarr.Api.V5.Queue
 
         [HttpDelete("bulk")]
         [Consumes("application/json")]
-        public NoContent RemoveMany([FromBody] QueueBulkResource resource, [FromQuery] QueueRemovalMethod? removalMethod, [FromQuery] QueueBlocklistMethod? blocklistMethod, [FromQuery] string? message = null)
+        public async Task<NoContent> RemoveMany([FromBody] QueueBulkResource resource, [FromQuery] QueueRemovalMethod? removalMethod, [FromQuery] QueueBlocklistMethod? blocklistMethod, [FromQuery] string? message = null, CancellationToken cancellationToken = default)
         {
             ValidateRemovalOptions(removalMethod, blocklistMethod);
 
@@ -129,7 +129,7 @@ namespace Sonarr.Api.V5.Queue
 
             foreach (var trackedDownload in trackedToRemove.DistinctBy(t => t.DownloadItem.DownloadId))
             {
-                Remove(trackedDownload, message, removalMethod.Value, blocklistMethod.Value);
+                await Remove(trackedDownload, message, removalMethod.Value, blocklistMethod.Value, cancellationToken);
                 trackedDownloadIds.Add(trackedDownload.DownloadItem.DownloadId);
             }
 
@@ -348,7 +348,7 @@ namespace Sonarr.Api.V5.Queue
             _pendingReleaseService.RemovePendingQueueItems(pendingRelease.Id);
         }
 
-        private TrackedDownload? Remove(TrackedDownload trackedDownload, string? message, QueueRemovalMethod removalMethod, QueueBlocklistMethod blocklistMethod)
+        private async Task<TrackedDownload?> Remove(TrackedDownload trackedDownload, string? message, QueueRemovalMethod removalMethod, QueueBlocklistMethod blocklistMethod, CancellationToken cancellationToken = default)
         {
             var blocklist = blocklistMethod != QueueBlocklistMethod.DoNotBlocklist;
 
@@ -361,7 +361,7 @@ namespace Sonarr.Api.V5.Queue
                     throw new BadRequestException();
                 }
 
-                downloadClient.RemoveItem(trackedDownload.DownloadItem, true);
+                await downloadClient.RemoveItem(trackedDownload.DownloadItem, true, cancellationToken);
             }
             else if (removalMethod == QueueRemovalMethod.ChangeCategory)
             {
@@ -377,7 +377,7 @@ namespace Sonarr.Api.V5.Queue
                     throw new BadRequestException($"Queue item with ID {trackedDownload.DownloadItem.DownloadId} does not support category changing.");
                 }
 
-                downloadClient.MarkItemAsImported(trackedDownload.DownloadItem);
+                await downloadClient.MarkItemAsImported(trackedDownload.DownloadItem, cancellationToken);
             }
 
             if (blocklist)

@@ -1,8 +1,11 @@
+using System.Threading;
+using System.Threading.Tasks;
+
 namespace NzbDrone.Core.Download
 {
     public interface IProvideImportItemService
     {
-        DownloadClientItem ProvideImportItem(DownloadClientItem item, DownloadClientItem previousImportAttempt);
+        Task<DownloadClientItem> ProvideImportItem(DownloadClientItem item, DownloadClientItem previousImportAttempt, CancellationToken cancellationToken = default);
     }
 
     public class ProvideImportItemService : IProvideImportItemService
@@ -14,11 +17,11 @@ namespace NzbDrone.Core.Download
             _downloadClientProvider = downloadClientProvider;
         }
 
-        public DownloadClientItem ProvideImportItem(DownloadClientItem item, DownloadClientItem previousImportAttempt)
+        public async Task<DownloadClientItem> ProvideImportItem(DownloadClientItem item, DownloadClientItem previousImportAttempt, CancellationToken cancellationToken = default)
         {
             var client = _downloadClientProvider.Get(item.DownloadClientInfo.Id);
 
-            return client.GetImportItem(item, previousImportAttempt);
+            return await client.GetImportItem(item, previousImportAttempt, cancellationToken);
         }
     }
 }

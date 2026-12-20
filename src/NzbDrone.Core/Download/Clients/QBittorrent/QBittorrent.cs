@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Cache;
@@ -51,18 +54,20 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             _tagRepository = tagRepository;
         }
 
-        private IQBittorrentProxy Proxy => _proxySelector.GetProxy(Settings);
-        private Version ProxyApiVersion => _proxySelector.GetApiVersion(Settings);
+        private Task<IQBittorrentProxy> GetProxy(CancellationToken cancellationToken = default) => _proxySelector.GetProxy(Settings, cancellationToken: cancellationToken);
+        private Task<Version> GetProxyApiVersion(CancellationToken cancellationToken = default) => _proxySelector.GetApiVersion(Settings, cancellationToken: cancellationToken);
 
-        public override void MarkItemAsImported(DownloadClientItem downloadClientItem)
+        public override async Task MarkItemAsImported(DownloadClientItem downloadClientItem, CancellationToken cancellationToken = default)
         {
+            var proxy = await GetProxy(cancellationToken);
+
             // set post-import category
             if (Settings.TvImportedCategory.IsNotNullOrWhiteSpace() &&
                 Settings.TvImportedCategory != Settings.TvCategory)
             {
                 try
                 {
-                    Proxy.SetTorrentLabel(downloadClientItem.DownloadId.ToLower(), Settings.TvImportedCategory, Settings);
+                    await proxy.SetTorrentLabel(downloadClientItem.DownloadId.ToLower(), Settings.TvImportedCategory, Settings, cancellationToken);
                 }
                 catch (DownloadClientException)
                 {
@@ -73,22 +78,25 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             }
         }
 
-        protected override string AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink)
+        protected override async Task<string> AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink, CancellationToken cancellationToken = default)
         {
-            if (!Proxy.GetConfig(Settings).DhtEnabled && !magnetLink.Contains("&tr="))
+            var proxy = await GetProxy(cancellationToken);
+            var proxyApiVersion = await GetProxyApiVersion(cancellationToken);
+
+            if (!(await proxy.GetConfig(Settings, cancellationToken)).DhtEnabled && !magnetLink.Contains("&tr="))
             {
                 throw new NotSupportedException("Magnet Links without trackers not supported if DHT is disabled");
             }
 
             var setShareLimits = remoteEpisode.SeedConfiguration != null && (remoteEpisode.SeedConfiguration.Ratio.HasValue || remoteEpisode.SeedConfiguration.SeedTime.HasValue);
-            var addHasSetShareLimits = setShareLimits && ProxyApiVersion >= new Version(2, 8, 1);
+            var addHasSetShareLimits = setShareLimits && proxyApiVersion >= new Version(2, 8, 1);
             var isRecentEpisode = remoteEpisode.IsRecentEpisode();
             var moveToTop = (isRecentEpisode && Settings.RecentTvPriority == (int)QBittorrentPriority.First) || (!isRecentEpisode && Settings.OlderTvPriority == (int)QBittorrentPriority.First);
             var forceStart = (QBittorrentState)Settings.InitialState == QBittorrentState.ForceStart;
 
             try
             {
-                Proxy.AddTorrentFromUrl(magnetLink, addHasSetShareLimits && setShareLimits ? remoteEpisode.SeedConfiguration : null, Settings);
+                await proxy.AddTorrentFromUrl(magnetLink, addHasSetShareLimits && setShareLimits ? remoteEpisode.SeedConfiguration : null, Settings, cancellationToken);
             }
             catch (DownloadClientException ex) when (ex.InnerException is HttpException httpException && httpException.Response.StatusCode is HttpStatusCode.Conflict)
             {
@@ -97,7 +105,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
 
             if ((!addHasSetShareLimits && setShareLimits) || moveToTop || forceStart || (Settings.AddSeriesTags && remoteEpisode.Series.Tags.Count > 0))
             {
-                if (!WaitForTorrent(hash))
+                if (!await WaitForTorrent(hash, cancellationToken))
                 {
                     return hash;
                 }
@@ -106,9 +114,9 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 {
                     try
                     {
-                        Proxy.SetTorrentSeedingConfiguration(hash.ToLower(), remoteEpisode.SeedConfiguration, Settings);
+                        await proxy.SetTorrentSeedingConfiguration(hash.ToLower(), remoteEpisode.SeedConfiguration, Settings, cancellationToken);
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         _logger.Warn(ex, "Failed to set the torrent seed criteria for {0}.", hash);
                     }
@@ -118,9 +126,9 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 {
                     try
                     {
-                        Proxy.MoveTorrentToTopInQueue(hash.ToLower(), Settings);
+                        await proxy.MoveTorrentToTopInQueue(hash.ToLower(), Settings, cancellationToken);
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         _logger.Warn(ex, "Failed to set the torrent priority for {0}.", hash);
                     }
@@ -130,9 +138,9 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 {
                     try
                     {
-                        Proxy.SetForceStart(hash.ToLower(), true, Settings);
+                        await proxy.SetForceStart(hash.ToLower(), true, Settings, cancellationToken);
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         _logger.Warn(ex, "Failed to set ForceStart for {0}.", hash);
                     }
@@ -142,9 +150,9 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 {
                     try
                     {
-                        Proxy.AddTags(hash.ToLower(), _tagRepository.GetTags(remoteEpisode.Series.Tags).Select(tag => tag.Label), Settings);
+                        await proxy.AddTags(hash.ToLower(), _tagRepository.GetTags(remoteEpisode.Series.Tags).Select(tag => tag.Label), Settings, cancellationToken);
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         _logger.Warn(ex, "Failed to add tags for {0}.", hash);
                     }
@@ -154,17 +162,20 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             return hash;
         }
 
-        protected override string AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent)
+        protected override async Task<string> AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent, CancellationToken cancellationToken = default)
         {
+            var proxy = await GetProxy(cancellationToken);
+            var proxyApiVersion = await GetProxyApiVersion(cancellationToken);
+
             var setShareLimits = remoteEpisode.SeedConfiguration != null && (remoteEpisode.SeedConfiguration.Ratio.HasValue || remoteEpisode.SeedConfiguration.SeedTime.HasValue || remoteEpisode.SeedConfiguration.DownloadSpeedLimit.HasValue || remoteEpisode.SeedConfiguration.UploadSpeedLimit.HasValue);
-            var addHasSetShareLimits = setShareLimits && ProxyApiVersion >= new Version(2, 8, 1);
+            var addHasSetShareLimits = setShareLimits && proxyApiVersion >= new Version(2, 8, 1);
             var isRecentEpisode = remoteEpisode.IsRecentEpisode();
             var moveToTop = (isRecentEpisode && Settings.RecentTvPriority == (int)QBittorrentPriority.First) || (!isRecentEpisode && Settings.OlderTvPriority == (int)QBittorrentPriority.First);
             var forceStart = (QBittorrentState)Settings.InitialState == QBittorrentState.ForceStart;
 
             try
             {
-                Proxy.AddTorrentFromFile(filename, fileContent, addHasSetShareLimits ? remoteEpisode.SeedConfiguration : null, Settings);
+                await proxy.AddTorrentFromFile(filename, fileContent, addHasSetShareLimits ? remoteEpisode.SeedConfiguration : null, Settings, cancellationToken);
             }
             catch (DownloadClientException ex) when (ex.InnerException is HttpException httpException && httpException.Response.StatusCode is HttpStatusCode.Conflict)
             {
@@ -173,7 +184,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
 
             if ((!addHasSetShareLimits && setShareLimits) || moveToTop || forceStart || (Settings.AddSeriesTags && remoteEpisode.Series.Tags.Count > 0))
             {
-                if (!WaitForTorrent(hash))
+                if (!await WaitForTorrent(hash, cancellationToken))
                 {
                     return hash;
                 }
@@ -182,9 +193,9 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 {
                     try
                     {
-                        Proxy.SetTorrentSeedingConfiguration(hash.ToLower(), remoteEpisode.SeedConfiguration, Settings);
+                        await proxy.SetTorrentSeedingConfiguration(hash.ToLower(), remoteEpisode.SeedConfiguration, Settings, cancellationToken);
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         _logger.Warn(ex, "Failed to set the torrent seed criteria for {0}.", hash);
                     }
@@ -194,9 +205,9 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 {
                     try
                     {
-                        Proxy.MoveTorrentToTopInQueue(hash.ToLower(), Settings);
+                        await proxy.MoveTorrentToTopInQueue(hash.ToLower(), Settings, cancellationToken);
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         _logger.Warn(ex, "Failed to set the torrent priority for {0}.", hash);
                     }
@@ -206,9 +217,9 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 {
                     try
                     {
-                        Proxy.SetForceStart(hash.ToLower(), true, Settings);
+                        await proxy.SetForceStart(hash.ToLower(), true, Settings, cancellationToken);
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         _logger.Warn(ex, "Failed to set ForceStart for {0}.", hash);
                     }
@@ -218,9 +229,9 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 {
                     try
                     {
-                        Proxy.AddTags(hash.ToLower(), _tagRepository.GetTags(remoteEpisode.Series.Tags).Select(tag => tag.Label), Settings);
+                        await proxy.AddTags(hash.ToLower(), _tagRepository.GetTags(remoteEpisode.Series.Tags).Select(tag => tag.Label), Settings, cancellationToken);
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         _logger.Warn(ex, "Failed to add tags for {0}.", hash);
                     }
@@ -230,25 +241,27 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             return hash;
         }
 
-        protected bool WaitForTorrent(string hash)
+        protected async Task<bool> WaitForTorrent(string hash, CancellationToken cancellationToken = default)
         {
+            var proxy = await GetProxy(cancellationToken);
+
             var count = 10;
 
             while (count != 0)
             {
                 try
                 {
-                    if (Proxy.IsTorrentLoaded(hash.ToLower(), Settings))
+                    if (await proxy.IsTorrentLoaded(hash.ToLower(), Settings, cancellationToken))
                     {
                         return true;
                     }
                 }
-                catch
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                 }
 
                 _logger.Trace("Torrent '{0}' not yet visible in qbit, waiting 100ms.", hash);
-                System.Threading.Thread.Sleep(100);
+                await Task.Delay(100, cancellationToken);
                 count--;
             }
 
@@ -258,13 +271,13 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
 
         public override string Name => "qBittorrent";
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override async IAsyncEnumerable<DownloadClientItem> GetItems([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var version = Proxy.GetApiVersion(Settings);
-            var config = Proxy.GetConfig(Settings);
-            var torrents = Proxy.GetTorrents(Settings);
+            var proxy = await GetProxy(cancellationToken);
 
-            var queueItems = new List<DownloadClientItem>();
+            var version = await proxy.GetApiVersion(Settings, cancellationToken);
+            var config = await proxy.GetConfig(Settings, cancellationToken);
+            var torrents = await proxy.GetTorrents(Settings, cancellationToken);
 
             foreach (var torrent in torrents)
             {
@@ -285,7 +298,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 item.CanMoveFiles = item.CanBeRemoved =
                     item.DownloadClientInfo.RemoveCompletedDownloads &&
                     torrent.State is "pausedUP" or "stoppedUP" &&
-                    HasReachedSeedLimit(torrent, config);
+                    await HasReachedSeedLimit(torrent, config, cancellationToken);
 
                 switch (torrent.State)
                 {
@@ -380,28 +393,31 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                     }
                 }
 
-                queueItems.Add(item);
+                yield return item;
             }
-
-            return queueItems;
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
-            Proxy.RemoveTorrent(item.DownloadId.ToLower(), deleteData, Settings);
+            var proxy = await GetProxy(cancellationToken);
+
+            await proxy.RemoveTorrent(item.DownloadId.ToLower(), deleteData, Settings, cancellationToken);
         }
 
-        public override IEnumerable<DownloadClientFile> GetFiles(DownloadClientItem item)
+        public override async IAsyncEnumerable<DownloadClientFile> GetFiles(DownloadClientItem item, [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            return Proxy.GetTorrentFiles(item.DownloadId.ToLower(), Settings)
-                        .Select(f => new DownloadClientFile
-                        {
-                            RelativePath = f.Name
-                        })
-                        .ToList();
+            var proxy = await GetProxy(cancellationToken);
+
+            foreach (var f in await proxy.GetTorrentFiles(item.DownloadId.ToLower(), Settings, cancellationToken))
+            {
+                yield return new DownloadClientFile
+                {
+                    RelativePath = f.Name
+                };
+            }
         }
 
-        public override DownloadClientItem GetImportItem(DownloadClientItem item, DownloadClientItem previousImportAttempt)
+        public override async Task<DownloadClientItem> GetImportItem(DownloadClientItem item, DownloadClientItem previousImportAttempt, CancellationToken cancellationToken = default)
         {
             // On API version >= 2.6.1 this is already set correctly
             if (!item.OutputPath.IsEmpty)
@@ -409,14 +425,16 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 return item;
             }
 
-            var files = Proxy.GetTorrentFiles(item.DownloadId.ToLower(), Settings);
+            var proxy = await GetProxy(cancellationToken);
+
+            var files = await proxy.GetTorrentFiles(item.DownloadId.ToLower(), Settings, cancellationToken);
             if (!files.Any())
             {
                 _logger.Debug($"No files found for torrent {item.Title} in qBittorrent");
                 return item;
             }
 
-            var properties = Proxy.GetTorrentProperties(item.DownloadId.ToLower(), Settings);
+            var properties = await proxy.GetTorrentProperties(item.DownloadId.ToLower(), Settings, cancellationToken);
             var savePath = new OsPath(properties.SavePath);
 
             var result = item.Clone();
@@ -435,16 +453,18 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             return result;
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override async Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
-            var version = Proxy.GetApiVersion(Settings);
-            var config = Proxy.GetConfig(Settings);
+            var proxy = await GetProxy(cancellationToken);
+
+            var version = await proxy.GetApiVersion(Settings, cancellationToken);
+            var config = await proxy.GetConfig(Settings, cancellationToken);
 
             var destDir = new OsPath(config.SavePath);
 
             if (Settings.TvCategory.IsNotNullOrWhiteSpace() && version >= Version.Parse("2.0"))
             {
-                if (Proxy.GetLabels(Settings).TryGetValue(Settings.TvCategory, out var label) && label.SavePath.IsNotNullOrWhiteSpace())
+                if ((await proxy.GetLabels(Settings, cancellationToken)).TryGetValue(Settings.TvCategory, out var label) && label.SavePath.IsNotNullOrWhiteSpace())
                 {
                     var savePath = label.SavePath;
 
@@ -481,25 +501,27 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             return (config.MaxRatioEnabled || (config.MaxSeedingTimeEnabled && config.MaxSeedingTime < minimumRetention)) && (config.MaxRatioAction == QBittorrentMaxRatioAction.Remove || config.MaxRatioAction == QBittorrentMaxRatioAction.DeleteFiles);
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
-            failures.AddIfNotNull(TestConnection());
+            failures.AddIfNotNull(await TestConnection(cancellationToken));
             if (failures.HasErrors())
             {
                 return;
             }
 
-            failures.AddIfNotNull(TestCategory());
-            failures.AddIfNotNull(TestPrioritySupport());
-            failures.AddIfNotNull(TestSeedTimeTypeSupport());
-            failures.AddIfNotNull(TestGetTorrents());
+            failures.AddIfNotNull(await TestCategory(cancellationToken));
+            failures.AddIfNotNull(await TestPrioritySupport(cancellationToken));
+            failures.AddIfNotNull(await TestSeedTimeTypeSupport(cancellationToken));
+            failures.AddIfNotNull(await TestGetTorrents(cancellationToken));
         }
 
-        private ValidationFailure TestConnection()
+        private async Task<ValidationFailure> TestConnection(CancellationToken cancellationToken = default)
         {
+            var proxy = await GetProxy(cancellationToken);
+
             try
             {
-                var version = _proxySelector.GetProxy(Settings, true).GetApiVersion(Settings);
+                var version = await (await _proxySelector.GetProxy(Settings, true, cancellationToken)).GetApiVersion(Settings, cancellationToken);
                 if (version < Version.Parse("1.5"))
                 {
                     // API version 5 introduced the "save_path" property in /query/torrents
@@ -531,7 +553,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 }
 
                 // Complain if qBittorrent is configured to remove torrents on max ratio
-                var config = Proxy.GetConfig(Settings);
+                var config = await proxy.GetConfig(Settings, cancellationToken);
                 if (RemovesCompletedDownloads(config))
                 {
                     return new NzbDroneValidationFailure(string.Empty, _localizationService.GetLocalizedString("DownloadClientQbittorrentValidationRemovesAtRatioLimit"))
@@ -562,7 +584,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
 
                 return new NzbDroneValidationFailure(string.Empty, _localizationService.GetLocalizedString("DownloadClientValidationUnknownException", new Dictionary<string, object> { { "exception", ex.Message } }));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Unable to test qBittorrent");
 
@@ -575,7 +597,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             return null;
         }
 
-        private ValidationFailure TestCategory()
+        private async Task<ValidationFailure> TestCategory(CancellationToken cancellationToken = default)
         {
             if (Settings.TvCategory.IsNullOrWhiteSpace() && Settings.TvImportedCategory.IsNullOrWhiteSpace())
             {
@@ -583,18 +605,20 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             }
 
             // api v1 doesn't need to check/add categories as it's done on set
-            var version = _proxySelector.GetProxy(Settings, true).GetApiVersion(Settings);
+            var version = await (await _proxySelector.GetProxy(Settings, true, cancellationToken)).GetApiVersion(Settings, cancellationToken);
             if (version < Version.Parse("2.0"))
             {
                 return null;
             }
 
-            var labels = Proxy.GetLabels(Settings);
+            var proxy = await GetProxy(cancellationToken);
+
+            var labels = await proxy.GetLabels(Settings, cancellationToken);
 
             if (Settings.TvCategory.IsNotNullOrWhiteSpace() && !labels.ContainsKey(Settings.TvCategory))
             {
-                Proxy.AddLabel(Settings.TvCategory, Settings);
-                labels = Proxy.GetLabels(Settings);
+                await proxy.AddLabel(Settings.TvCategory, Settings, cancellationToken);
+                labels = await proxy.GetLabels(Settings, cancellationToken);
 
                 if (!labels.ContainsKey(Settings.TvCategory))
                 {
@@ -607,8 +631,8 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
 
             if (Settings.TvImportedCategory.IsNotNullOrWhiteSpace() && !labels.ContainsKey(Settings.TvImportedCategory))
             {
-                Proxy.AddLabel(Settings.TvImportedCategory, Settings);
-                labels = Proxy.GetLabels(Settings);
+                await proxy.AddLabel(Settings.TvImportedCategory, Settings, cancellationToken);
+                labels = await proxy.GetLabels(Settings, cancellationToken);
 
                 if (!labels.ContainsKey(Settings.TvImportedCategory))
                 {
@@ -622,7 +646,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             return null;
         }
 
-        private ValidationFailure TestPrioritySupport()
+        private async Task<ValidationFailure> TestPrioritySupport(CancellationToken cancellationToken = default)
         {
             var recentPriorityDefault = Settings.RecentTvPriority == (int)QBittorrentPriority.Last;
             var olderPriorityDefault = Settings.OlderTvPriority == (int)QBittorrentPriority.Last;
@@ -632,9 +656,11 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 return null;
             }
 
+            var proxy = await GetProxy(cancellationToken);
+
             try
             {
-                var config = Proxy.GetConfig(Settings);
+                var config = await proxy.GetConfig(Settings, cancellationToken);
 
                 if (!config.QueueingEnabled)
                 {
@@ -654,7 +680,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                     }
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Failed to test qBittorrent");
                 return new NzbDroneValidationFailure(string.Empty, _localizationService.GetLocalizedString("DownloadClientValidationUnknownException", new Dictionary<string, object> { { "exception", ex.Message } }));
@@ -663,10 +689,12 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             return null;
         }
 
-        private ValidationFailure TestSeedTimeTypeSupport()
+        private async Task<ValidationFailure> TestSeedTimeTypeSupport(CancellationToken cancellationToken = default)
         {
+            var proxy = await GetProxy(cancellationToken);
+
             // inactiveSeedingTimeLimit was added in api v2.9.2 (qBittorrent 4.6.0)
-            if ((QBittorrentSeedTimeType)Settings.SeedTimeType == QBittorrentSeedTimeType.Inactive && Proxy.GetApiVersion(Settings) < new Version(2, 9, 2))
+            if ((QBittorrentSeedTimeType)Settings.SeedTimeType == QBittorrentSeedTimeType.Inactive && await proxy.GetApiVersion(Settings, cancellationToken) < new Version(2, 9, 2))
             {
                 return new NzbDroneValidationFailure(nameof(Settings.SeedTimeType), _localizationService.GetLocalizedString("DownloadClientQbittorrentValidationInactiveSeedTimeUnsupported"))
                 {
@@ -678,13 +706,15 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             return null;
         }
 
-        private ValidationFailure TestGetTorrents()
+        private async Task<ValidationFailure> TestGetTorrents(CancellationToken cancellationToken = default)
         {
+            var proxy = await GetProxy(cancellationToken);
+
             try
             {
-                Proxy.GetTorrents(Settings);
+                await proxy.GetTorrents(Settings, cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Failed to get torrents");
                 return new NzbDroneValidationFailure(string.Empty, _localizationService.GetLocalizedString("DownloadClientValidationTestTorrents", new Dictionary<string, object> { { "exceptionMessage", ex.Message } }));
@@ -709,7 +739,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             return TimeSpan.FromSeconds((int)torrent.Eta);
         }
 
-        protected bool HasReachedSeedLimit(QBittorrentTorrent torrent, QBittorrentPreferences config)
+        protected async Task<bool> HasReachedSeedLimit(QBittorrentTorrent torrent, QBittorrentPreferences config, CancellationToken cancellationToken = default)
         {
             if (torrent.RatioLimit >= 0)
             {
@@ -726,7 +756,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 }
             }
 
-            if (HasReachedSeedingTimeLimit(torrent, config) || HasReachedInactiveSeedingTimeLimit(torrent, config))
+            if (await HasReachedSeedingTimeLimit(torrent, config, cancellationToken) || HasReachedInactiveSeedingTimeLimit(torrent, config))
             {
                 return true;
             }
@@ -734,7 +764,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             return false;
         }
 
-        protected bool HasReachedSeedingTimeLimit(QBittorrentTorrent torrent, QBittorrentPreferences config)
+        protected async Task<bool> HasReachedSeedingTimeLimit(QBittorrentTorrent torrent, QBittorrentPreferences config, CancellationToken cancellationToken = default)
         {
             long seedingTimeLimit;
 
@@ -779,7 +809,7 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 }
             }
 
-            FetchTorrentDetails(torrent);
+            await FetchTorrentDetails(torrent, cancellationToken);
 
             cacheSeedingTime = new SeedingTimeCacheEntry
             {
@@ -818,9 +848,11 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             return DateTimeOffset.UtcNow.ToUnixTimeSeconds() - torrent.LastActivity > inactiveSeedingTimeLimit;
         }
 
-        protected void FetchTorrentDetails(QBittorrentTorrent torrent)
+        protected async Task FetchTorrentDetails(QBittorrentTorrent torrent, CancellationToken cancellationToken = default)
         {
-            var torrentProperties = Proxy.GetTorrentProperties(torrent.Hash, Settings);
+            var proxy = await GetProxy(cancellationToken);
+
+            var torrentProperties = await proxy.GetTorrentProperties(torrent.Hash, Settings, cancellationToken);
 
             torrent.SeedingTime = torrentProperties.SeedingTime;
         }

@@ -1,3 +1,5 @@
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Http;
@@ -7,7 +9,7 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
 {
     public interface IDSMInfoProxy
     {
-        string GetSerialNumber(DownloadStationSettings settings);
+        Task<string> GetSerialNumber(DownloadStationSettings settings, CancellationToken cancellationToken = default);
     }
 
     public class DSMInfoProxy : DiskStationProxyBase, IDSMInfoProxy
@@ -17,13 +19,13 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
         {
         }
 
-        public string GetSerialNumber(DownloadStationSettings settings)
+        public async Task<string> GetSerialNumber(DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            var info = GetApiInfo(settings);
+            var info = await GetApiInfo(settings, cancellationToken);
 
-            var requestBuilder = BuildRequest(settings, "getinfo", info.MinVersion);
+            var requestBuilder = await BuildRequest(settings, "getinfo", info.MinVersion, cancellationToken: cancellationToken);
 
-            var response = ProcessRequest<DSMInfoResponse>(requestBuilder, "get serial number", settings);
+            var response = await ProcessRequest<DSMInfoResponse>(requestBuilder, "get serial number", settings, cancellationToken);
 
             return response.Data.SerialNumber;
         }

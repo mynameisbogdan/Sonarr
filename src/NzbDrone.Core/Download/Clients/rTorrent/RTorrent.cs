@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -46,7 +48,7 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
             _downloadSeedConfigProvider = downloadSeedConfigProvider;
         }
 
-        public override void MarkItemAsImported(DownloadClientItem downloadClientItem)
+        public override async Task MarkItemAsImported(DownloadClientItem downloadClientItem, CancellationToken cancellationToken = default)
         {
             // Set post-import label
             if (Settings.TvImportedCategory.IsNotNullOrWhiteSpace() &&
@@ -54,9 +56,9 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
             {
                 try
                 {
-                    _proxy.SetTorrentLabel(downloadClientItem.DownloadId.ToLower(), Settings.TvImportedCategory, Settings);
+                    await _proxy.SetTorrentLabel(downloadClientItem.DownloadId.ToLower(), Settings.TvImportedCategory, Settings, cancellationToken);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _logger.Warn(ex,
                         "Failed to set torrent post-import label \"{0}\" for {1} in rTorrent. Does the label exist?",
@@ -68,9 +70,9 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
             // Set post-import view
             try
             {
-                _proxy.PushTorrentUniqueView(downloadClientItem.DownloadId.ToLower(), _imported_view, Settings);
+                await _proxy.PushTorrentUniqueView(downloadClientItem.DownloadId.ToLower(), _imported_view, Settings, cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Warn(ex,
                     "Failed to set torrent post-import view \"{0}\" for {1} in rTorrent.",
@@ -79,17 +81,17 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
             }
         }
 
-        protected override string AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink)
+        protected override async Task<string> AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink, CancellationToken cancellationToken = default)
         {
             var priority = (RTorrentPriority)(remoteEpisode.IsRecentEpisode() ? Settings.RecentTvPriority : Settings.OlderTvPriority);
 
-            _proxy.AddTorrentFromUrl(magnetLink, Settings.TvCategory, priority, Settings.TvDirectory, Settings);
+            await _proxy.AddTorrentFromUrl(magnetLink, Settings.TvCategory, priority, Settings.TvDirectory, Settings, cancellationToken);
 
             var tries = 10;
             var retryDelay = 500;
 
             // Wait a bit for the magnet to be resolved.
-            if (!WaitForTorrent(hash, tries, retryDelay))
+            if (!await WaitForTorrent(hash, tries, retryDelay, cancellationToken))
             {
                 _logger.Warn("rTorrent could not resolve magnet within {0} seconds, download may remain stuck: {1}.", tries * retryDelay / 1000, magnetLink);
 
@@ -99,15 +101,15 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
             return hash;
         }
 
-        protected override string AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent)
+        protected override async Task<string> AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent, CancellationToken cancellationToken = default)
         {
             var priority = (RTorrentPriority)(remoteEpisode.IsRecentEpisode() ? Settings.RecentTvPriority : Settings.OlderTvPriority);
 
-            _proxy.AddTorrentFromFile(filename, fileContent, Settings.TvCategory, priority, Settings.TvDirectory, Settings);
+            await _proxy.AddTorrentFromFile(filename, fileContent, Settings.TvCategory, priority, Settings.TvDirectory, Settings, cancellationToken);
 
             var tries = 10;
             var retryDelay = 500;
-            if (!WaitForTorrent(hash, tries, retryDelay))
+            if (!await WaitForTorrent(hash, tries, retryDelay, cancellationToken))
             {
                 _logger.Debug("rTorrent didn't add the torrent within {0} seconds: {1}.", tries * retryDelay / 1000, filename);
 
@@ -121,13 +123,12 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
 
         public override ProviderMessage Message => new ProviderMessage(_localizationService.GetLocalizedString("DownloadClientRTorrentProviderMessage", new Dictionary<string, object> { { "importedView", _imported_view } }), ProviderMessageType.Info);
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override async IAsyncEnumerable<DownloadClientItem> GetItems([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var torrents = _proxy.GetTorrents(Settings);
+            var torrents = await _proxy.GetTorrents(Settings, cancellationToken);
 
             _logger.Debug("Retrieved metadata of {0} torrents in client", torrents.Count);
 
-            var items = new List<DownloadClientItem>();
             foreach (var torrent in torrents)
             {
                 // Don't concern ourselves with categories other than specified
@@ -208,51 +209,47 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
                     item.CanMoveFiles = item.CanBeRemoved = canRemove;
                 }
 
-                items.Add(item);
+                yield return item;
             }
-
-            return items;
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
             if (deleteData)
             {
                 DeleteItemData(item);
             }
 
-            _proxy.RemoveTorrent(item.DownloadId, Settings);
+            await _proxy.RemoveTorrent(item.DownloadId, Settings, cancellationToken);
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
             // XXX: This function's correctness has not been considered
 
-            var status = new DownloadClientInfo
+            return Task.FromResult(new DownloadClientInfo
             {
                 IsLocalhost = Settings.Host.IsLocalhostAddress()
-            };
-
-            return status;
+            });
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
-            failures.AddIfNotNull(TestConnection());
+            failures.AddIfNotNull(await TestConnection(cancellationToken));
             if (failures.HasErrors())
             {
                 return;
             }
 
-            failures.AddIfNotNull(TestGetTorrents());
+            failures.AddIfNotNull(await TestGetTorrents(cancellationToken));
             failures.AddIfNotNull(TestDirectory());
         }
 
-        private ValidationFailure TestConnection()
+        private async Task<ValidationFailure> TestConnection(CancellationToken cancellationToken = default)
         {
             try
             {
-                var version = _proxy.GetVersion(Settings);
+                var version = await _proxy.GetVersion(Settings, cancellationToken);
 
                 if (new Version(version) < new Version("0.9.0"))
                 {
@@ -264,7 +261,7 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
                             }));
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Failed to test rTorrent");
 
@@ -277,13 +274,13 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
             return null;
         }
 
-        private ValidationFailure TestGetTorrents()
+        private async Task<ValidationFailure> TestGetTorrents(CancellationToken cancellationToken = default)
         {
             try
             {
-                _proxy.GetTorrents(Settings);
+                await _proxy.GetTorrents(Settings, cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Failed to get torrents");
                 return new NzbDroneValidationFailure(string.Empty, _localizationService.GetLocalizedString("DownloadClientValidationTestTorrents", new Dictionary<string, object> { { "exceptionMessage", ex.Message } }));
@@ -304,16 +301,16 @@ namespace NzbDrone.Core.Download.Clients.RTorrent
             return result.Errors.First();
         }
 
-        private bool WaitForTorrent(string hash, int tries, int retryDelay)
+        private async Task<bool> WaitForTorrent(string hash, int tries, int retryDelay, CancellationToken cancellationToken = default)
         {
             for (var i = 0; i < tries; i++)
             {
-                if (_proxy.HasHashTorrent(hash, Settings))
+                if (await _proxy.HasHashTorrent(hash, Settings, cancellationToken))
                 {
                     return true;
                 }
 
-                Thread.Sleep(retryDelay);
+                await Task.Delay(retryDelay, cancellationToken);
             }
 
             _logger.Debug("Could not find hash {0} in {1} tries at {2} ms intervals.", hash, tries, retryDelay);

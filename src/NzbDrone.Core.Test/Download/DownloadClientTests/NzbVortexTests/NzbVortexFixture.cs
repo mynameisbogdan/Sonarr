@@ -71,14 +71,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbVortexTests
         {
             Mocker.GetMock<INzbVortexProxy>()
                 .Setup(s => s.DownloadNzb(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<NzbVortexSettings>()))
-                .Returns((string)null);
+                .ReturnsAsync((string)null);
         }
 
         protected void GivenSuccessfulDownload()
         {
             Mocker.GetMock<INzbVortexProxy>()
                 .Setup(s => s.DownloadNzb(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<NzbVortexSettings>()))
-                .Returns(Guid.NewGuid().ToString().Replace("-", ""));
+                .ReturnsAsync(Guid.NewGuid().ToString().Replace("-", ""));
         }
 
         protected virtual void GivenQueue(NzbVortexQueueItem queue)
@@ -89,23 +89,25 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbVortexTests
 
             Mocker.GetMock<INzbVortexProxy>()
                 .Setup(s => s.GetQueue(It.IsAny<int>(), It.IsAny<NzbVortexSettings>()))
-                .Returns(list);
+                .ReturnsAsync(list);
         }
 
         [Test]
-        public void GetItems_should_return_no_items_when_queue_is_empty()
+        public async Task GetItems_should_return_no_items_when_queue_is_empty()
         {
             GivenQueue(null);
 
-            Subject.GetItems().Should().BeEmpty();
+            var items = await Subject.GetItems().ToListAsync();
+
+            items.Should().BeEmpty();
         }
 
         [Test]
-        public void queued_item_should_have_required_properties()
+        public async Task queued_item_should_have_required_properties()
         {
             GivenQueue(_queued);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             VerifyQueued(result);
 
@@ -114,12 +116,12 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbVortexTests
         }
 
         [Test]
-        public void paused_item_should_have_required_properties()
+        public async Task paused_item_should_have_required_properties()
         {
             _queued.IsPaused = true;
             GivenQueue(_queued);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             VerifyPaused(result);
 
@@ -128,12 +130,12 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbVortexTests
         }
 
         [Test]
-        public void downloading_item_should_have_required_properties()
+        public async Task downloading_item_should_have_required_properties()
         {
             _queued.State = NzbVortexStateType.Downloading;
             GivenQueue(_queued);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             VerifyDownloading(result);
 
@@ -142,11 +144,11 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbVortexTests
         }
 
         [Test]
-        public void completed_download_should_have_required_properties()
+        public async Task completed_download_should_have_required_properties()
         {
             GivenQueue(_completed);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             VerifyCompleted(result);
 
@@ -155,11 +157,11 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbVortexTests
         }
 
         [Test]
-        public void failed_item_should_have_required_properties()
+        public async Task failed_item_should_have_required_properties()
         {
             GivenQueue(_failed);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             VerifyFailed(result);
 
@@ -168,34 +170,34 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbVortexTests
         }
 
         [Test]
-        public void should_report_UncompressFailed_as_failed()
+        public async Task should_report_UncompressFailed_as_failed()
         {
             _queued.State = NzbVortexStateType.UncompressFailed;
             GivenQueue(_failed);
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.First().Status.Should().Be(DownloadItemStatus.Failed);
         }
 
         [Test]
-        public void should_report_CheckFailedDataCorrupt_as_failed()
+        public async Task should_report_CheckFailedDataCorrupt_as_failed()
         {
             _queued.State = NzbVortexStateType.CheckFailedDataCorrupt;
             GivenQueue(_failed);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             result.Status.Should().Be(DownloadItemStatus.Failed);
         }
 
         [Test]
-        public void should_report_BadlyEncoded_as_failed()
+        public async Task should_report_BadlyEncoded_as_failed()
         {
             _queued.State = NzbVortexStateType.BadlyEncoded;
             GivenQueue(_failed);
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.First().Status.Should().Be(DownloadItemStatus.Failed);
         }
@@ -223,19 +225,19 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbVortexTests
         }
 
         [Test]
-        public void GetItems_should_ignore_downloads_from_other_categories()
+        public async Task GetItems_should_ignore_downloads_from_other_categories()
         {
             _completed.GroupName = "mycat";
 
             GivenQueue(null);
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().BeEmpty();
         }
 
         [Test]
-        public void should_remap_storage_if_mounted()
+        public async Task should_remap_storage_if_mounted()
         {
             Mocker.GetMock<IRemotePathMappingService>()
                   .Setup(v => v.RemapRemoteToLocal("127.0.0.1", It.IsAny<OsPath>()))
@@ -243,13 +245,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbVortexTests
 
             GivenQueue(_completed);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             result.OutputPath.Should().Be(@"O:\mymount\Droned.S01E01.Pilot.1080p.WEB-DL-DRONE".AsOsAgnostic());
         }
 
         [Test]
-        public void should_get_files_if_completed_download_is_not_in_a_job_folder()
+        public async Task should_get_files_if_completed_download_is_not_in_a_job_folder()
         {
             Mocker.GetMock<IRemotePathMappingService>()
                   .Setup(v => v.RemapRemoteToLocal("127.0.0.1", It.IsAny<OsPath>()))
@@ -257,18 +259,18 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbVortexTests
 
             Mocker.GetMock<INzbVortexProxy>()
                   .Setup(s => s.GetFiles(It.IsAny<int>(), It.IsAny<NzbVortexSettings>()))
-                  .Returns(new List<NzbVortexFile> { new NzbVortexFile { FileName = "Droned.S01E01.Pilot.1080p.WEB-DL-DRONE.mkv" } });
+                  .ReturnsAsync(new List<NzbVortexFile> { new NzbVortexFile { FileName = "Droned.S01E01.Pilot.1080p.WEB-DL-DRONE.mkv" } });
 
             _completed.State = NzbVortexStateType.Done;
             GivenQueue(_completed);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             result.OutputPath.Should().Be(@"O:\mymount\Droned.S01E01.Pilot.1080p.WEB-DL-DRONE.mkv".AsOsAgnostic());
         }
 
         [Test]
-        public void should_be_warning_if_more_than_one_file_is_not_in_a_job_folder()
+        public async Task should_be_warning_if_more_than_one_file_is_not_in_a_job_folder()
         {
             Mocker.GetMock<IRemotePathMappingService>()
                   .Setup(v => v.RemapRemoteToLocal("127.0.0.1", It.IsAny<OsPath>()))
@@ -276,7 +278,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbVortexTests
 
             Mocker.GetMock<INzbVortexProxy>()
                   .Setup(s => s.GetFiles(It.IsAny<int>(), It.IsAny<NzbVortexSettings>()))
-                  .Returns(new List<NzbVortexFile>
+                  .ReturnsAsync(new List<NzbVortexFile>
                            {
                                new NzbVortexFile { FileName = "Droned.S01E01.Pilot.1080p.WEB-DL-DRONE.mkv" },
                                new NzbVortexFile { FileName = "Droned.S01E01.Pilot.1080p.WEB-DL-DRONE.nfo" }
@@ -285,7 +287,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbVortexTests
             _completed.State = NzbVortexStateType.Done;
             GivenQueue(_completed);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             result.Status.Should().Be(DownloadItemStatus.Warning);
         }
@@ -299,11 +301,11 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbVortexTests
         {
             Mocker.GetMock<INzbVortexProxy>()
                 .Setup(v => v.GetGroups(It.IsAny<NzbVortexSettings>()))
-                .Returns(new List<NzbVortexGroup> { new NzbVortexGroup { GroupName = ((NzbVortexSettings)Subject.Definition.Settings).TvCategory } });
+                .ReturnsAsync(new List<NzbVortexGroup> { new NzbVortexGroup { GroupName = ((NzbVortexSettings)Subject.Definition.Settings).TvCategory } });
 
             Mocker.GetMock<INzbVortexProxy>()
                 .Setup(v => v.GetApiVersion(It.IsAny<NzbVortexSettings>()))
-                .Returns(new NzbVortexApiVersionResponse { ApiLevel = version });
+                .ReturnsAsync(new NzbVortexApiVersionResponse { ApiLevel = version });
 
             var error = Subject.Test();
 
