@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - develop
+      - build
     paths-ignore:
       - "src/Sonarr.Api.*/openapi.json"
   pull_request:
