@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -37,16 +40,16 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
 
         public override string Name => "Freebox Download";
 
-        protected IEnumerable<FreeboxDownloadTask> GetTorrents()
+        protected async Task<IEnumerable<FreeboxDownloadTask>> GetTorrents()
         {
-            return _proxy.GetTasks(Settings).Where(v => v.Type.ToLower() == FreeboxDownloadTaskType.Bt.ToString().ToLower());
+            var tasks = await _proxy.GetTasks(Settings);
+
+            return tasks.Where(v => v.Type.ToLower() == FreeboxDownloadTaskType.Bt.ToString().ToLower());
         }
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override async IAsyncEnumerable<DownloadClientItem> GetItems([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var torrents = GetTorrents();
-
-            var queueItems = new List<DownloadClientItem>();
+            var torrents = await GetTorrents();
 
             foreach (var torrent in torrents)
             {
@@ -122,41 +125,41 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
 
                 item.CanBeRemoved = item.CanMoveFiles = item.DownloadClientInfo.RemoveCompletedDownloads && torrent.Status == FreeboxDownloadTaskStatus.Done;
 
-                queueItems.Add(item);
+                yield return item;
             }
-
-            return queueItems;
         }
 
-        protected override string AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink)
+        protected override async Task<string> AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink, CancellationToken cancellationToken = default)
         {
-            return _proxy.AddTaskFromUrl(magnetLink,
-                                         GetDownloadDirectory(remoteEpisode).EncodeBase64(),
+            return await _proxy.AddTaskFromUrl(magnetLink,
+                                         (await GetDownloadDirectory(remoteEpisode, cancellationToken)).EncodeBase64(),
                                          ToBePaused(),
                                          ToBeQueuedFirst(remoteEpisode),
                                          GetSeedRatio(remoteEpisode),
-                                         Settings);
+                                         Settings,
+                                         cancellationToken);
         }
 
-        protected override string AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent)
+        protected override async Task<string> AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent, CancellationToken cancellationToken = default)
         {
-            return _proxy.AddTaskFromFile(filename,
+            return await _proxy.AddTaskFromFile(filename,
                                           fileContent,
-                                          GetDownloadDirectory(remoteEpisode).EncodeBase64(),
+                                          (await GetDownloadDirectory(remoteEpisode, cancellationToken)).EncodeBase64(),
                                           ToBePaused(),
                                           ToBeQueuedFirst(remoteEpisode),
                                           GetSeedRatio(remoteEpisode),
-                                          Settings);
+                                          Settings,
+                                          cancellationToken);
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
-            _proxy.DeleteTask(item.DownloadId, deleteData, Settings);
+            await _proxy.DeleteTask(item.DownloadId, deleteData, Settings, cancellationToken);
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override async Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
-            var destDir = GetDownloadDirectory();
+            var destDir = await GetDownloadDirectory(cancellationToken: cancellationToken);
 
             return new DownloadClientInfo
             {
@@ -165,11 +168,11 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
             };
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
             try
             {
-                _proxy.Authenticate(Settings);
+                await _proxy.Authenticate(Settings, cancellationToken);
             }
             catch (DownloadClientUnavailableException ex)
             {
@@ -187,7 +190,7 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
             }
         }
 
-        private string GetDownloadDirectory(RemoteEpisode remoteEpisode = null)
+        private async Task<string> GetDownloadDirectory(RemoteEpisode remoteEpisode = null, CancellationToken cancellationToken = default)
         {
             string destDir;
 
@@ -197,7 +200,7 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
             }
             else
             {
-                destDir = _proxy.GetDownloadConfiguration(Settings).DecodedDownloadDirectory.TrimEnd('/');
+                destDir = (await _proxy.GetDownloadConfiguration(Settings, cancellationToken)).DecodedDownloadDirectory.TrimEnd('/');
 
                 if (Settings.Category.IsNotNullOrWhiteSpace())
                 {

@@ -83,10 +83,10 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.RQBitTests
         {
             Mocker.GetMock<IRQbitProxy>()
                   .Setup(s => s.AddTorrentFromUrl(It.IsAny<string>(), It.IsAny<RQbitSettings>()))
-                  .Returns("CBC2F069FE8BB2F544EAE707D75BCD3DE9DCF951");
+                  .ReturnsAsync("CBC2F069FE8BB2F544EAE707D75BCD3DE9DCF951");
             Mocker.GetMock<IRQbitProxy>()
                   .Setup(s => s.AddTorrentFromFile(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<RQbitSettings>()))
-                  .Returns("CBC2F069FE8BB2F544EAE707D75BCD3DE9DCF951");
+                  .ReturnsAsync("CBC2F069FE8BB2F544EAE707D75BCD3DE9DCF951");
         }
 
         protected virtual void GivenTorrents(List<RQBitTorrent> torrents)
@@ -98,7 +98,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.RQBitTests
 
             Mocker.GetMock<IRQbitProxy>()
                   .Setup(s => s.GetTorrents(It.IsAny<RQbitSettings>()))
-                  .Returns(torrents);
+                  .ReturnsAsync(torrents);
         }
 
         protected void PrepareClientToReturnQueuedItem()
@@ -134,34 +134,34 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.RQBitTests
         }
 
         [Test]
-        public void queued_item_should_have_required_properties()
+        public async Task queued_item_should_have_required_properties()
         {
             PrepareClientToReturnQueuedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyPaused(item);
         }
 
         [Test]
-        public void downloading_item_should_have_required_properties()
+        public async Task downloading_item_should_have_required_properties()
         {
             PrepareClientToReturnDownloadingItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyDownloading(item);
         }
 
         [Test]
-        public void failed_item_should_have_required_properties()
+        public async Task failed_item_should_have_required_properties()
         {
             PrepareClientToReturnFailedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyPaused(item);
         }
 
         [Test]
-        public void completed_download_should_have_required_properties()
+        public async Task completed_download_should_have_required_properties()
         {
             PrepareClientToReturnCompletedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyCompleted(item);
         }
 
@@ -191,15 +191,15 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.RQBitTests
         }
 
         [Test]
-        public void should_return_status_with_outputdirs()
+        public async Task should_return_status_with_outputdirs()
         {
-            var result = Subject.GetStatus();
+            var result = await Subject.GetStatus();
 
             result.IsLocalhost.Should().BeTrue();
         }
 
         [Test]
-        public void GetItems_should_ignore_torrents_with_empty_path()
+        public async Task GetItems_should_ignore_torrents_with_empty_path()
         {
             var torrents = new List<RQBitTorrent>
             {
@@ -209,7 +209,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.RQBitTests
 
             GivenTorrents(torrents);
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().HaveCount(1);
             items.First().Title.Should().Be("Test2");
@@ -218,7 +218,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.RQBitTests
         }
 
         [Test]
-        public void GetItems_should_ignore_torrents_with_relative_path()
+        public async Task GetItems_should_ignore_torrents_with_relative_path()
         {
             var torrents = new List<RQBitTorrent>
             {
@@ -228,7 +228,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.RQBitTests
 
             GivenTorrents(torrents);
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().HaveCount(1);
             items.First().Title.Should().Be("Test2");

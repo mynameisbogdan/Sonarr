@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Extensions;
@@ -13,12 +15,12 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
 {
     public interface IFreeboxDownloadProxy
     {
-        void Authenticate(FreeboxDownloadSettings settings);
-        string AddTaskFromUrl(string url, string directory, bool addPaused, bool addFirst, double? seedRatio, FreeboxDownloadSettings settings);
-        string AddTaskFromFile(string fileName, byte[] fileContent, string directory, bool addPaused, bool addFirst, double? seedRatio, FreeboxDownloadSettings settings);
-        void DeleteTask(string id, bool deleteData, FreeboxDownloadSettings settings);
-        FreeboxDownloadConfiguration GetDownloadConfiguration(FreeboxDownloadSettings settings);
-        List<FreeboxDownloadTask> GetTasks(FreeboxDownloadSettings settings);
+        Task Authenticate(FreeboxDownloadSettings settings, CancellationToken cancellationToken = default);
+        Task<string> AddTaskFromUrl(string url, string directory, bool addPaused, bool addFirst, double? seedRatio, FreeboxDownloadSettings settings, CancellationToken cancellationToken = default);
+        Task<string> AddTaskFromFile(string fileName, byte[] fileContent, string directory, bool addPaused, bool addFirst, double? seedRatio, FreeboxDownloadSettings settings, CancellationToken cancellationToken = default);
+        Task DeleteTask(string id, bool deleteData, FreeboxDownloadSettings settings, CancellationToken cancellationToken = default);
+        Task<FreeboxDownloadConfiguration> GetDownloadConfiguration(FreeboxDownloadSettings settings, CancellationToken cancellationToken = default);
+        Task<List<FreeboxDownloadTask>> GetTasks(FreeboxDownloadSettings settings, CancellationToken cancellationToken = default);
     }
 
     public class FreeboxDownloadProxy : IFreeboxDownloadProxy
@@ -34,11 +36,11 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
             _authSessionTokenCache = cacheManager.GetCache<string>(GetType(), "authSessionToken");
         }
 
-        public void Authenticate(FreeboxDownloadSettings settings)
+        public async Task Authenticate(FreeboxDownloadSettings settings, CancellationToken cancellationToken = default)
         {
-            var request = BuildRequest(settings).Resource("/login").Build();
+            var request = (await BuildRequest(settings, cancellationToken: cancellationToken)).Resource("/login").Build();
 
-            var response = ProcessRequest<FreeboxLogin>(request, settings);
+            var response = await ProcessRequest<FreeboxLogin>(request, settings, cancellationToken);
 
             if (response.Result.LoggedIn == false)
             {
@@ -46,9 +48,9 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
             }
         }
 
-        public string AddTaskFromUrl(string url, string directory, bool addPaused, bool addFirst, double? seedRatio, FreeboxDownloadSettings settings)
+        public async Task<string> AddTaskFromUrl(string url, string directory, bool addPaused, bool addFirst, double? seedRatio, FreeboxDownloadSettings settings, CancellationToken cancellationToken = default)
         {
-            var request = BuildRequest(settings).Resource("/downloads/add").Post();
+            var request = (await BuildRequest(settings, cancellationToken: cancellationToken)).Resource("/downloads/add").Post();
             request.Headers.ContentType = "application/x-www-form-urlencoded";
 
             request.AddFormParameter("download_url", System.Web.HttpUtility.UrlPathEncode(url));
@@ -58,16 +60,16 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
                 request.AddFormParameter("download_dir", directory);
             }
 
-            var response = ProcessRequest<FreeboxDownloadTask>(request.Build(), settings);
+            var response = await ProcessRequest<FreeboxDownloadTask>(request.Build(), settings, cancellationToken);
 
-            SetTorrentSettings(response.Result.Id, addPaused, addFirst, seedRatio, settings);
+            await SetTorrentSettings(response.Result.Id, addPaused, addFirst, seedRatio, settings, cancellationToken);
 
             return response.Result.Id;
         }
 
-        public string AddTaskFromFile(string fileName, byte[] fileContent, string directory, bool addPaused, bool addFirst, double? seedRatio, FreeboxDownloadSettings settings)
+        public async Task<string> AddTaskFromFile(string fileName, byte[] fileContent, string directory, bool addPaused, bool addFirst, double? seedRatio, FreeboxDownloadSettings settings, CancellationToken cancellationToken = default)
         {
-            var request = BuildRequest(settings).Resource("/downloads/add").Post();
+            var request = (await BuildRequest(settings, cancellationToken: cancellationToken)).Resource("/downloads/add").Post();
 
             request.AddFormUpload("download_file", fileName, fileContent, "multipart/form-data");
 
@@ -76,14 +78,14 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
                 request.AddFormParameter("download_dir", directory);
             }
 
-            var response = ProcessRequest<FreeboxDownloadTask>(request.Build(), settings);
+            var response = await ProcessRequest<FreeboxDownloadTask>(request.Build(), settings, cancellationToken);
 
-            SetTorrentSettings(response.Result.Id, addPaused, addFirst, seedRatio, settings);
+            await SetTorrentSettings(response.Result.Id, addPaused, addFirst, seedRatio, settings, cancellationToken);
 
             return response.Result.Id;
         }
 
-        public void DeleteTask(string id, bool deleteData, FreeboxDownloadSettings settings)
+        public async Task DeleteTask(string id, bool deleteData, FreeboxDownloadSettings settings, CancellationToken cancellationToken = default)
         {
             var uri = "/downloads/" + id;
 
@@ -92,25 +94,25 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
                 uri += "/erase";
             }
 
-            var request = BuildRequest(settings).Resource(uri).Build();
+            var request = (await BuildRequest(settings, cancellationToken: cancellationToken)).Resource(uri).Build();
 
             request.Method = HttpMethod.Delete;
 
-            ProcessRequest<string>(request, settings);
+            await ProcessRequest<string>(request, settings, cancellationToken);
         }
 
-        public FreeboxDownloadConfiguration GetDownloadConfiguration(FreeboxDownloadSettings settings)
+        public async Task<FreeboxDownloadConfiguration> GetDownloadConfiguration(FreeboxDownloadSettings settings, CancellationToken cancellationToken = default)
         {
-            var request = BuildRequest(settings).Resource("/downloads/config/").Build();
+            var request = (await BuildRequest(settings, cancellationToken: cancellationToken)).Resource("/downloads/config/").Build();
 
-            return ProcessRequest<FreeboxDownloadConfiguration>(request, settings).Result;
+            return (await ProcessRequest<FreeboxDownloadConfiguration>(request, settings, cancellationToken)).Result;
         }
 
-        public List<FreeboxDownloadTask> GetTasks(FreeboxDownloadSettings settings)
+        public async Task<List<FreeboxDownloadTask>> GetTasks(FreeboxDownloadSettings settings, CancellationToken cancellationToken = default)
         {
-            var request = BuildRequest(settings).Resource("/downloads/").Build();
+            var request = (await BuildRequest(settings, cancellationToken: cancellationToken)).Resource("/downloads/").Build();
 
-            return ProcessRequest<List<FreeboxDownloadTask>>(request, settings).Result;
+            return (await ProcessRequest<List<FreeboxDownloadTask>>(request, settings, cancellationToken)).Result;
         }
 
         private static string BuildCachedHeaderKey(FreeboxDownloadSettings settings)
@@ -118,9 +120,9 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
             return $"{settings.Host}:{settings.AppId}:{settings.AppToken}";
         }
 
-        private void SetTorrentSettings(string id, bool addPaused, bool addFirst, double? seedRatio, FreeboxDownloadSettings settings)
+        private async Task SetTorrentSettings(string id, bool addPaused, bool addFirst, double? seedRatio, FreeboxDownloadSettings settings, CancellationToken cancellationToken = default)
         {
-            var request = BuildRequest(settings).Resource("/downloads/" + id).Build();
+            var request = (await BuildRequest(settings, cancellationToken: cancellationToken)).Resource("/downloads/" + id).Build();
 
             request.Method = HttpMethod.Put;
 
@@ -149,10 +151,10 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
 
             request.SetContent(body.ToJson());
 
-            ProcessRequest<FreeboxDownloadTask>(request, settings);
+            await ProcessRequest<FreeboxDownloadTask>(request, settings, cancellationToken);
         }
 
-        private string GetSessionToken(HttpRequestBuilder requestBuilder, FreeboxDownloadSettings settings, bool force = false)
+        private async Task<string> GetSessionToken(HttpRequestBuilder requestBuilder, FreeboxDownloadSettings settings, bool force = false, CancellationToken cancellationToken = default)
         {
             var sessionToken = _authSessionTokenCache.Find(BuildCachedHeaderKey(settings));
 
@@ -174,7 +176,7 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
                 var challengeRequest = requestBuilder.Resource("/login").Build();
                 challengeRequest.Method = HttpMethod.Get;
 
-                var challenge = ProcessRequest<FreeboxLogin>(challengeRequest, settings).Result.Challenge;
+                var challenge = (await ProcessRequest<FreeboxLogin>(challengeRequest, settings, cancellationToken)).Result.Challenge;
 
                 // The password is computed using the 'challenge' value and the 'app_token' ('App Token' setting)
                 var enc = System.Text.Encoding.ASCII;
@@ -192,7 +194,7 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
                 };
                 sessionRequest.SetContent(body.ToJson());
 
-                sessionToken = ProcessRequest<FreeboxLogin>(sessionRequest, settings).Result.SessionToken;
+                sessionToken = (await ProcessRequest<FreeboxLogin>(sessionRequest, settings, cancellationToken)).Result.SessionToken;
 
                 _authSessionTokenCache.Set(BuildCachedHeaderKey(settings), sessionToken);
 
@@ -202,7 +204,7 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
             return sessionToken;
         }
 
-        private HttpRequestBuilder BuildRequest(FreeboxDownloadSettings settings, bool authentication = true)
+        private async Task<HttpRequestBuilder> BuildRequest(FreeboxDownloadSettings settings, bool authentication = true, CancellationToken cancellationToken = default)
         {
             var requestBuilder = new HttpRequestBuilder(settings.UseSsl, settings.Host, settings.Port, settings.ApiUrl)
             {
@@ -213,13 +215,13 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
 
             if (authentication == true)
             {
-                requestBuilder.SetHeader("X-Fbx-App-Auth", GetSessionToken(requestBuilder, settings));
+                requestBuilder.SetHeader("X-Fbx-App-Auth", await GetSessionToken(requestBuilder, settings, cancellationToken: cancellationToken));
             }
 
             return requestBuilder;
         }
 
-        private FreeboxResponse<T> ProcessRequest<T>(HttpRequest request, FreeboxDownloadSettings settings)
+        private async Task<FreeboxResponse<T>> ProcessRequest<T>(HttpRequest request, FreeboxDownloadSettings settings, CancellationToken cancellationToken = default)
         {
             request.LogResponseContent = true;
             request.SuppressHttpError = true;
@@ -228,7 +230,7 @@ namespace NzbDrone.Core.Download.Clients.FreeboxDownload
 
             try
             {
-                response = _httpClient.Execute(request);
+                response = await _httpClient.ExecuteAsync(request, cancellationToken);
             }
             catch (HttpRequestException ex)
             {

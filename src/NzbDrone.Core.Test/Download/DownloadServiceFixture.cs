@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 using FizzWare.NBuilder;
 using Moq;
@@ -117,7 +118,7 @@ namespace NzbDrone.Core.Test.Download
         {
             var mock = WithUsenetClient();
             mock.Setup(s => s.Download(It.IsAny<RemoteEpisode>(), It.IsAny<IIndexer>()))
-                .Callback<RemoteEpisode, IIndexer>((v, indexer) =>
+                .Callback<RemoteEpisode, IIndexer, CancellationToken>((v, _, _) =>
                 {
                     throw new ReleaseDownloadException(v.Release, "Error", new WebException());
                 });
@@ -137,7 +138,7 @@ namespace NzbDrone.Core.Test.Download
 
             var mock = WithUsenetClient();
             mock.Setup(s => s.Download(It.IsAny<RemoteEpisode>(), It.IsAny<IIndexer>()))
-                .Callback<RemoteEpisode, IIndexer>((v, indexer) =>
+                .Callback<RemoteEpisode, IIndexer, CancellationToken>((v, _, _) =>
                 {
                     throw new ReleaseDownloadException(v.Release, "Error", new TooManyRequestsException(request, response));
                 });
@@ -157,7 +158,7 @@ namespace NzbDrone.Core.Test.Download
 
             var mock = WithUsenetClient();
             mock.Setup(s => s.Download(It.IsAny<RemoteEpisode>(), It.IsAny<IIndexer>()))
-                .Callback<RemoteEpisode, IIndexer>((v, indexer) =>
+                .Callback<RemoteEpisode, IIndexer, CancellationToken>((v, _, _) =>
                 {
                     throw new ReleaseDownloadException(v.Release, "Error", new TooManyRequestsException(request, response));
                 });
@@ -189,7 +190,7 @@ namespace NzbDrone.Core.Test.Download
         {
             var mock = WithUsenetClient();
             mock.Setup(s => s.Download(It.IsAny<RemoteEpisode>(), It.IsAny<IIndexer>()))
-                .Callback<RemoteEpisode, IIndexer>((v, indexer) =>
+                .Callback<RemoteEpisode, IIndexer, CancellationToken>((v, _, _) =>
                 {
                     throw new DownloadClientRejectedReleaseException(v.Release, "Rejected");
                 });
@@ -226,7 +227,7 @@ namespace NzbDrone.Core.Test.Download
         {
             var mock = WithUsenetClient();
             mock.Setup(s => s.Download(It.IsAny<RemoteEpisode>(), It.IsAny<IIndexer>()))
-                .Callback<RemoteEpisode, IIndexer>((v, indexer) =>
+                .Callback<RemoteEpisode, IIndexer, CancellationToken>((v, _, _) =>
                 {
                     throw new DownloadClientRejectedReleaseException(v.Release, "Rejected");
                 });
@@ -244,7 +245,7 @@ namespace NzbDrone.Core.Test.Download
         {
             var mock = WithTorrentClient();
             mock.Setup(s => s.Download(It.IsAny<RemoteEpisode>(), It.IsAny<IIndexer>()))
-                .Callback<RemoteEpisode, IIndexer>((v, indexer) =>
+                .Callback<RemoteEpisode, IIndexer, CancellationToken>((v, _, _) =>
                 {
                     throw new DownloadClientDuplicateReleaseException(v.Release, "Conflict", new Exception());
                 });
@@ -265,7 +266,7 @@ namespace NzbDrone.Core.Test.Download
         {
             var mock1 = WithUsenetClient();
             mock1.Setup(s => s.Download(It.IsAny<RemoteEpisode>(), It.IsAny<IIndexer>()))
-                .Callback<RemoteEpisode, IIndexer>((v, indexer) =>
+                .Callback<RemoteEpisode, IIndexer, CancellationToken>((v, _, _) =>
                 {
                     throw new DownloadClientRejectedReleaseException(v.Release, "Rejected");
                 });
@@ -285,7 +286,7 @@ namespace NzbDrone.Core.Test.Download
         {
             var mock = WithUsenetClient();
             mock.Setup(s => s.Download(It.IsAny<RemoteEpisode>(), It.IsAny<IIndexer>()))
-                .Callback<RemoteEpisode, IIndexer>((v, indexer) =>
+                .Callback<RemoteEpisode, IIndexer, CancellationToken>((v, _, _) =>
                 {
                     throw new ReleaseUnavailableException(v.Release, "Error", new WebException());
                 });

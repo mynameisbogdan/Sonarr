@@ -114,7 +114,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.HadoukenTests
 
             Mocker.GetMock<IHadoukenProxy>()
                 .Setup(s => s.AddTorrentFile(It.IsAny<HadoukenSettings>(), It.IsAny<byte[]>()))
-                .Returns("CBC2F069FE8BB2F544EAE707D75BCD3DE9DCF951".ToLower())
+                .ReturnsAsync("CBC2F069FE8BB2F544EAE707D75BCD3DE9DCF951".ToLower())
                 .Callback(PrepareClientToReturnQueuedItem);
         }
 
@@ -127,7 +127,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.HadoukenTests
 
             Mocker.GetMock<IHadoukenProxy>()
                 .Setup(s => s.GetTorrents(It.IsAny<HadoukenSettings>()))
-                .Returns(torrents.ToArray());
+                .ReturnsAsync(torrents.ToArray());
         }
 
         protected void PrepareClientToReturnQueuedItem()
@@ -163,34 +163,34 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.HadoukenTests
         }
 
         [Test]
-        public void queued_item_should_have_required_properties()
+        public async Task queued_item_should_have_required_properties()
         {
             PrepareClientToReturnQueuedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyQueued(item);
         }
 
         [Test]
-        public void downloading_item_should_have_required_properties()
+        public async Task downloading_item_should_have_required_properties()
         {
             PrepareClientToReturnDownloadingItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyDownloading(item);
         }
 
         [Test]
-        public void failed_item_should_have_required_properties()
+        public async Task failed_item_should_have_required_properties()
         {
             PrepareClientToReturnFailedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyWarning(item);
         }
 
         [Test]
-        public void completed_download_should_have_required_properties()
+        public async Task completed_download_should_have_required_properties()
         {
             PrepareClientToReturnCompletedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyCompleted(item);
 
             item.CanBeRemoved.Should().BeTrue();
@@ -210,7 +210,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.HadoukenTests
         }
 
         [Test]
-        public void should_return_status_with_outputdirs()
+        public async Task should_return_status_with_outputdirs()
         {
             var configItems = new Dictionary<string, object>();
 
@@ -218,9 +218,9 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.HadoukenTests
 
             Mocker.GetMock<IHadoukenProxy>()
                 .Setup(v => v.GetConfig(It.IsAny<HadoukenSettings>()))
-                .Returns(configItems);
+                .ReturnsAsync(configItems);
 
-            var result = Subject.GetStatus();
+            var result = await Subject.GetStatus();
 
             result.IsLocalhost.Should().BeTrue();
             result.OutputRootFolders.Should().NotBeNull();
@@ -228,7 +228,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.HadoukenTests
         }
 
         [Test]
-        public void GetItems_should_return_torrents_with_DownloadId_uppercase()
+        public async Task GetItems_should_return_torrents_with_DownloadId_uppercase()
         {
             var torrent = new HadoukenTorrent
             {
@@ -246,16 +246,16 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.HadoukenTests
             var torrents = new HadoukenTorrent[] { torrent };
             Mocker.GetMock<IHadoukenProxy>()
                 .Setup(v => v.GetTorrents(It.IsAny<HadoukenSettings>()))
-                .Returns(torrents);
+                .ReturnsAsync(torrents);
 
-            var result = Subject.GetItems();
+            var result = await Subject.GetItems().ToListAsync();
             var downloadItem = result.First();
 
             downloadItem.DownloadId.Should().Be("HASH");
         }
 
         [Test]
-        public void GetItems_should_ignore_torrents_with_a_different_category()
+        public async Task GetItems_should_ignore_torrents_with_a_different_category()
         {
             var torrent = new HadoukenTorrent
             {
@@ -273,9 +273,11 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.HadoukenTests
             var torrents = new HadoukenTorrent[] { torrent };
             Mocker.GetMock<IHadoukenProxy>()
                 .Setup(v => v.GetTorrents(It.IsAny<HadoukenSettings>()))
-                .Returns(torrents);
+                .ReturnsAsync(torrents);
 
-            Subject.GetItems().Should().BeEmpty();
+            var result = await Subject.GetItems().ToListAsync();
+
+            result.Should().BeEmpty();
         }
 
         [Test]
@@ -300,7 +302,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.HadoukenTests
 
             Mocker.GetMock<IHadoukenProxy>()
                .Setup(v => v.AddTorrentFile(It.IsAny<HadoukenSettings>(), It.IsAny<byte[]>()))
-               .Returns("hash");
+               .ReturnsAsync("hash");
 
             var result = await Subject.Download(remoteEpisode, CreateIndexer());
 
@@ -317,7 +319,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.HadoukenTests
 
             Mocker.GetMock<IHadoukenProxy>()
                .Setup(v => v.GetSystemInfo(It.IsAny<HadoukenSettings>()))
-               .Returns(systemInfo);
+               .ReturnsAsync(systemInfo);
 
             var result = Subject.Test();
 

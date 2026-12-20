@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -87,25 +90,23 @@ namespace NzbDrone.Core.Download.Clients.Flood
         public override string Name => "Flood";
         public override ProviderMessage Message => new ProviderMessage(_localizationService.GetLocalizedString("DownloadClientFloodSettingsRemovalInfo"), ProviderMessageType.Info);
 
-        protected override string AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent)
+        protected override async Task<string> AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent, CancellationToken cancellationToken = default)
         {
-            _proxy.AddTorrentByFile(Convert.ToBase64String(fileContent), HandleTags(remoteEpisode, Settings), Settings);
+            await _proxy.AddTorrentByFile(Convert.ToBase64String(fileContent), HandleTags(remoteEpisode, Settings), Settings, cancellationToken);
 
             return hash;
         }
 
-        protected override string AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink)
+        protected override async Task<string> AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink, CancellationToken cancellationToken = default)
         {
-            _proxy.AddTorrentByUrl(magnetLink, HandleTags(remoteEpisode, Settings), Settings);
+            await _proxy.AddTorrentByUrl(magnetLink, HandleTags(remoteEpisode, Settings), Settings, cancellationToken);
 
             return hash;
         }
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override async IAsyncEnumerable<DownloadClientItem> GetItems([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var items = new List<DownloadClientItem>();
-
-            var list = _proxy.GetTorrents(Settings);
+            var list = await _proxy.GetTorrents(Settings, cancellationToken);
 
             foreach (var torrent in list)
             {
@@ -181,17 +182,15 @@ namespace NzbDrone.Core.Download.Clients.Flood
                     }
                 }
 
-                items.Add(item);
+                yield return item;
             }
-
-            return items;
         }
 
-        public override DownloadClientItem GetImportItem(DownloadClientItem item, DownloadClientItem previousImportAttempt)
+        public override async Task<DownloadClientItem> GetImportItem(DownloadClientItem item, DownloadClientItem previousImportAttempt, CancellationToken cancellationToken = default)
         {
             var result = item.Clone();
 
-            var contentPaths = _proxy.GetTorrentContentPaths(item.DownloadId, Settings);
+            var contentPaths = await _proxy.GetTorrentContentPaths(item.DownloadId, Settings, cancellationToken);
 
             if (contentPaths.Count < 1)
             {
@@ -221,29 +220,30 @@ namespace NzbDrone.Core.Download.Clients.Flood
             return result;
         }
 
-        public override void MarkItemAsImported(DownloadClientItem downloadClientItem)
+        public override async Task MarkItemAsImported(DownloadClientItem downloadClientItem, CancellationToken cancellationToken = default)
         {
             if (Settings.PostImportTags.Any())
             {
-                var list = _proxy.GetTorrents(Settings);
+                var list = await _proxy.GetTorrents(Settings, cancellationToken);
 
                 if (list.ContainsKey(downloadClientItem.DownloadId))
                 {
-                    _proxy.SetTorrentsTags(downloadClientItem.DownloadId,
+                    await _proxy.SetTorrentsTags(downloadClientItem.DownloadId,
                         list[downloadClientItem.DownloadId].Tags.Concat(Settings.PostImportTags).ToImmutableHashSet(),
-                        Settings);
+                        Settings,
+                        cancellationToken);
                 }
             }
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
-            _proxy.DeleteTorrent(item.DownloadId, deleteData, Settings);
+            await _proxy.DeleteTorrent(item.DownloadId, deleteData, Settings, cancellationToken);
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override async Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
-            var destDir = _proxy.GetClientSettings(Settings).DirectoryDefault;
+            var destDir = (await _proxy.GetClientSettings(Settings, cancellationToken)).DirectoryDefault;
 
             if (Settings.Destination.IsNotNullOrWhiteSpace())
             {
@@ -257,17 +257,17 @@ namespace NzbDrone.Core.Download.Clients.Flood
             };
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
             try
             {
-                _proxy.AuthVerify(Settings);
+                await _proxy.AuthVerify(Settings, cancellationToken);
             }
             catch (DownloadClientAuthenticationException ex)
             {
                 failures.Add(new ValidationFailure("Password", ex.Message));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 failures.Add(new ValidationFailure("Host", ex.Message));
             }

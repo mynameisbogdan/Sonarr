@@ -2,6 +2,8 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using NzbDrone.Common.EnsureThat;
 
 namespace NzbDrone.Common.Cache
@@ -84,7 +86,7 @@ namespace NzbDrone.Common.Cache
         {
             Ensure.That(key, () => key).IsNotNullOrWhiteSpace();
 
-            lifeTime = lifeTime ?? _defaultLifeTime;
+            lifeTime ??= _defaultLifeTime;
 
             if (_store.TryGetValue(key, out var cacheItem) && !cacheItem.IsExpired())
             {
@@ -96,6 +98,35 @@ namespace NzbDrone.Common.Cache
             else
             {
                 var newCacheItem = new CacheItem(function(), lifeTime);
+                if (cacheItem != null && _store.TryUpdate(key, newCacheItem, cacheItem))
+                {
+                    cacheItem = newCacheItem;
+                }
+                else
+                {
+                    cacheItem = _store.GetOrAdd(key, newCacheItem);
+                }
+            }
+
+            return cacheItem.Object;
+        }
+
+        public async Task<T> GetAsync(string key, Func<CancellationToken, Task<T>> func, TimeSpan? lifeTime = null, CancellationToken cancellationToken = default)
+        {
+            Ensure.That(key, () => key).IsNotNullOrWhiteSpace();
+
+            lifeTime ??= _defaultLifeTime;
+
+            if (_store.TryGetValue(key, out var cacheItem) && !cacheItem.IsExpired())
+            {
+                if (_rollingExpiry && lifeTime.HasValue)
+                {
+                    _store.TryUpdate(key, new CacheItem(cacheItem.Object, lifeTime), cacheItem);
+                }
+            }
+            else
+            {
+                var newCacheItem = new CacheItem(await func(cancellationToken), lifeTime);
                 if (cacheItem != null && _store.TryUpdate(key, newCacheItem, cacheItem))
                 {
                     cacheItem = newCacheItem;

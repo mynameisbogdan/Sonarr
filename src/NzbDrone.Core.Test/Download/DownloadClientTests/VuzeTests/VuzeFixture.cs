@@ -22,34 +22,34 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
         }
 
         [Test]
-        public void queued_item_should_have_required_properties()
+        public async Task queued_item_should_have_required_properties()
         {
             PrepareClientToReturnQueuedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyQueued(item);
         }
 
         [Test]
-        public void downloading_item_should_have_required_properties()
+        public async Task downloading_item_should_have_required_properties()
         {
             PrepareClientToReturnDownloadingItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyDownloading(item);
         }
 
         [Test]
-        public void failed_item_should_have_required_properties()
+        public async Task failed_item_should_have_required_properties()
         {
             PrepareClientToReturnFailedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyWarning(item);
         }
 
         [Test]
-        public void completed_download_should_have_required_properties()
+        public async Task completed_download_should_have_required_properties()
         {
             PrepareClientToReturnCompletedItem(true, ratioLimit: 0.5);
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyCompleted(item);
 
             item.CanBeRemoved.Should().BeTrue();
@@ -57,11 +57,11 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
         }
 
         [Test]
-        public void magnet_download_should_not_return_the_item()
+        public async Task magnet_download_should_not_return_the_item()
         {
             PrepareClientToReturnMagnetItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(DownloadItemStatus.Queued);
         }
@@ -163,13 +163,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
         [TestCase(TransmissionTorrentStatus.Downloading, DownloadItemStatus.Downloading)]
         [TestCase(TransmissionTorrentStatus.SeedingWait, DownloadItemStatus.Downloading)]
         [TestCase(TransmissionTorrentStatus.Seeding, DownloadItemStatus.Downloading)]
-        public void GetItems_should_return_queued_item_as_downloadItemStatus(TransmissionTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus)
+        public async Task GetItems_should_return_queued_item_as_downloadItemStatus(TransmissionTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus)
         {
             _queued.Status = apiStatus;
 
             PrepareClientToReturnQueuedItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(expectedItemStatus);
         }
@@ -177,13 +177,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
         [TestCase(TransmissionTorrentStatus.Queued, DownloadItemStatus.Queued)]
         [TestCase(TransmissionTorrentStatus.Downloading, DownloadItemStatus.Downloading)]
         [TestCase(TransmissionTorrentStatus.Seeding, DownloadItemStatus.Downloading)]
-        public void GetItems_should_return_downloading_item_as_downloadItemStatus(TransmissionTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus)
+        public async Task GetItems_should_return_downloading_item_as_downloadItemStatus(TransmissionTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus)
         {
             _downloading.Status = apiStatus;
 
             PrepareClientToReturnDownloadingItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(expectedItemStatus);
         }
@@ -194,13 +194,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
         [TestCase(TransmissionTorrentStatus.Queued, DownloadItemStatus.Queued, false)]
         [TestCase(TransmissionTorrentStatus.SeedingWait, DownloadItemStatus.Completed, false)]
         [TestCase(TransmissionTorrentStatus.Seeding, DownloadItemStatus.Completed, false)]
-        public void GetItems_should_return_completed_item_as_downloadItemStatus(TransmissionTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus, bool expectedValue)
+        public async Task GetItems_should_return_completed_item_as_downloadItemStatus(TransmissionTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus, bool expectedValue)
         {
             _completed.Status = apiStatus;
 
             PrepareClientToReturnCompletedItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(expectedItemStatus);
             item.CanBeRemoved.Should().Be(expectedValue);
@@ -208,9 +208,9 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
         }
 
         [Test]
-        public void should_return_status_with_outputdirs()
+        public async Task should_return_status_with_outputdirs()
         {
-            var result = Subject.GetStatus();
+            var result = await Subject.GetStatus();
 
             result.IsLocalhost.Should().BeTrue();
             result.OutputRootFolders.Should().NotBeNull();
@@ -218,7 +218,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
         }
 
         [Test]
-        public void should_exclude_items_not_in_category()
+        public async Task should_exclude_items_not_in_category()
         {
             GivenTvCategory();
 
@@ -230,14 +230,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
                     _queued
                 });
 
-            var items = Subject.GetItems().ToList();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Count.Should().Be(1);
             items.First().Status.Should().Be(DownloadItemStatus.Downloading);
         }
 
         [Test]
-        public void should_exclude_items_not_in_TvDirectory()
+        public async Task should_exclude_items_not_in_TvDirectory()
         {
             GivenTvDirectory();
 
@@ -249,14 +249,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
                     _queued
                 });
 
-            var items = Subject.GetItems().ToList();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Count.Should().Be(1);
             items.First().Status.Should().Be(DownloadItemStatus.Downloading);
         }
 
         [Test]
-        public void should_fix_forward_slashes()
+        public async Task should_fix_forward_slashes()
         {
             WindowsOnly();
 
@@ -267,7 +267,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
                     _downloading
                 });
 
-            var items = Subject.GetItems().ToList();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().HaveCount(1);
             items.First().OutputPath.Should().Be(@"C:\Downloads\Finished\transmission\" + _title);
@@ -275,12 +275,12 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
 
         [TestCase(-1)] // Infinite/Unknown
         [TestCase(-2)] // Magnet Downloading
-        public void should_ignore_negative_eta(long eta)
+        public async Task should_ignore_negative_eta(long eta)
         {
             _completed.Eta = eta;
 
             PrepareClientToReturnCompletedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             item.RemainingTime.Should().NotHaveValue();
         }
 
@@ -291,7 +291,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
         {
             Mocker.GetMock<ITransmissionProxy>()
                   .Setup(s => s.GetProtocolVersion(It.IsAny<TransmissionSettings>()))
-                  .Returns(version);
+                  .ReturnsAsync(version);
 
             Subject.Test().IsValid.Should().BeTrue();
         }
@@ -303,7 +303,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
         {
             Mocker.GetMock<ITransmissionProxy>()
                   .Setup(s => s.GetProtocolVersion(It.IsAny<TransmissionSettings>()))
-                  .Returns(version);
+                  .ReturnsAsync(version);
 
             Subject.Test().IsValid.Should().BeFalse();
         }
@@ -318,7 +318,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
         }
 
         [Test]
-        public void should_have_correct_output_directory_for_multifile_torrents()
+        public async Task should_have_correct_output_directory_for_multifile_torrents()
         {
             WindowsOnly();
 
@@ -329,14 +329,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
                     _downloading
                 });
 
-            var items = Subject.GetItems().ToList();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().HaveCount(1);
             items.First().OutputPath.Should().Be(@"C:\Downloads\" + _title);
         }
 
         [Test]
-        public void should_have_correct_output_directory_for_singlefile_torrents()
+        public async Task should_have_correct_output_directory_for_singlefile_torrents()
         {
             WindowsOnly();
 
@@ -349,7 +349,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.VuzeTests
                     _downloading
                 });
 
-            var items = Subject.GetItems().ToList();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().HaveCount(1);
             items.First().OutputPath.Should().Be(@"C:\Downloads\" + fileName);

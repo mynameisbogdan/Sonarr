@@ -11,11 +11,11 @@ namespace NzbDrone.Core.Download
     {
         DownloadProtocol Protocol { get; }
         Task<string> Download(RemoteEpisode remoteEpisode, IIndexer indexer, CancellationToken cancellationToken = default);
-        IEnumerable<DownloadClientItem> GetItems();
-        IEnumerable<DownloadClientFile> GetFiles(DownloadClientItem item);
-        DownloadClientItem GetImportItem(DownloadClientItem item, DownloadClientItem previousImportAttempt);
-        void RemoveItem(DownloadClientItem item, bool deleteData);
-        DownloadClientInfo GetStatus();
-        void MarkItemAsImported(DownloadClientItem downloadClientItem);
+        IAsyncEnumerable<DownloadClientItem> GetItems(CancellationToken cancellationToken = default);
+        IAsyncEnumerable<DownloadClientFile> GetFiles(DownloadClientItem item, CancellationToken cancellationToken = default);
+        Task<DownloadClientItem> GetImportItem(DownloadClientItem item, DownloadClientItem previousImportAttempt, CancellationToken cancellationToken = default);
+        Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default);
+        Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default);
+        Task MarkItemAsImported(DownloadClientItem downloadClientItem, CancellationToken cancellationToken = default);
     }
 }

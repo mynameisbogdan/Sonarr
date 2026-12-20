@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Cache;
 
@@ -7,16 +9,16 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
 {
     public interface IDownloadStationTaskProxy : IDiskStationProxy
     {
-        bool IsApiSupported(DownloadStationSettings settings);
-        IEnumerable<DownloadStationTask> GetTasks(DownloadStationSettings settings);
-        void RemoveTask(string downloadId, DownloadStationSettings settings);
-        void AddTaskFromUrl(string url, string downloadDirectory, DownloadStationSettings settings);
-        void AddTaskFromData(byte[] data, string filename, string downloadDirectory, DownloadStationSettings settings);
+        Task<bool> IsApiSupported(DownloadStationSettings settings, CancellationToken cancellationToken = default);
+        Task<List<DownloadStationTask>> GetTasks(DownloadStationSettings settings, CancellationToken cancellationToken = default);
+        Task RemoveTask(string downloadId, DownloadStationSettings settings, CancellationToken cancellationToken = default);
+        Task AddTaskFromUrl(string url, string downloadDirectory, DownloadStationSettings settings, CancellationToken cancellationToken = default);
+        Task AddTaskFromData(byte[] data, string filename, string downloadDirectory, DownloadStationSettings settings, CancellationToken cancellationToken = default);
     }
 
     public interface IDownloadStationTaskProxySelector
     {
-        IDownloadStationTaskProxy GetProxy(DownloadStationSettings settings);
+        Task<IDownloadStationTaskProxy> GetProxy(DownloadStationSettings settings, CancellationToken cancellationToken = default);
     }
 
     public class DownloadStationTaskProxySelector : IDownloadStationTaskProxySelector
@@ -36,27 +38,27 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
             _proxyV2 = proxyV2;
         }
 
-        public IDownloadStationTaskProxy GetProxy(DownloadStationSettings settings)
+        public async Task<IDownloadStationTaskProxy> GetProxy(DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            return GetProxyCache(settings);
+            return await GetProxyCache(settings, cancellationToken);
         }
 
-        private IDownloadStationTaskProxy GetProxyCache(DownloadStationSettings settings)
+        private async Task<IDownloadStationTaskProxy> GetProxyCache(DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
             var propKey = $"{settings.Host}_{settings.Port}";
 
-            return _proxyCache.Get(propKey, () => FetchProxy(settings), TimeSpan.FromMinutes(10.0));
+            return await _proxyCache.GetAsync(propKey, token => FetchProxy(settings, token), TimeSpan.FromMinutes(10.0), cancellationToken);
         }
 
-        private IDownloadStationTaskProxy FetchProxy(DownloadStationSettings settings)
+        private async Task<IDownloadStationTaskProxy> FetchProxy(DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            if (_proxyV2.IsApiSupported(settings))
+            if (await _proxyV2.IsApiSupported(settings, cancellationToken))
             {
                 _logger.Trace("Using DownloadStation Task API v2");
                 return _proxyV2;
             }
 
-            if (_proxyV1.IsApiSupported(settings))
+            if (await _proxyV1.IsApiSupported(settings, cancellationToken))
             {
                 _logger.Trace("Using DownloadStation Task API v1");
                 return _proxyV1;

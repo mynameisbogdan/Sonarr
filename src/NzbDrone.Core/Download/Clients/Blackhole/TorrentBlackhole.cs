@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -41,7 +44,7 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
             ScanGracePeriod = TimeSpan.FromSeconds(30);
         }
 
-        protected override string AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink)
+        protected override async Task<string> AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink, CancellationToken cancellationToken = default)
         {
             if (!Settings.SaveMagnetFiles)
             {
@@ -55,9 +58,9 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
             var filepath = Path.Combine(Settings.TorrentFolder, $"{title}.{Settings.MagnetFileExtension.Trim('.')}");
 
             var fileContent = Encoding.UTF8.GetBytes(magnetLink);
-            using (var stream = _diskProvider.OpenWriteStream(filepath))
+            await using (var stream = _diskProvider.OpenWriteStream(filepath))
             {
-                stream.Write(fileContent, 0, fileContent.Length);
+                await stream.WriteAsync(fileContent, cancellationToken);
             }
 
             _logger.Debug("Saving magnet link succeeded, saved to: {0}", filepath);
@@ -65,7 +68,7 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
             return null;
         }
 
-        protected override string AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent)
+        protected override async Task<string> AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent, CancellationToken cancellationToken = default)
         {
             var title = remoteEpisode.Release.Title;
 
@@ -73,9 +76,9 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
 
             var filepath = Path.Combine(Settings.TorrentFolder, string.Format("{0}.torrent", title));
 
-            using (var stream = _diskProvider.OpenWriteStream(filepath))
+            await using (var stream = _diskProvider.OpenWriteStream(filepath))
             {
-                stream.Write(fileContent, 0, fileContent.Length);
+                await stream.WriteAsync(fileContent, cancellationToken);
             }
 
             _logger.Debug("Torrent Download succeeded, saved to: {0}", filepath);
@@ -85,7 +88,7 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
 
         public override string Name => _localizationService.GetLocalizedString("TorrentBlackhole");
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override async IAsyncEnumerable<DownloadClientItem> GetItems([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             foreach (var item in _scanWatchFolder.GetItems(Settings.WatchFolder, ScanGracePeriod))
             {
@@ -111,7 +114,7 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
             }
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
             if (!deleteData)
             {
@@ -121,7 +124,7 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
             DeleteItemData(item);
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override async Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
             return new DownloadClientInfo
             {
@@ -130,7 +133,7 @@ namespace NzbDrone.Core.Download.Clients.Blackhole
             };
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
             failures.AddIfNotNull(TestFolder(Settings.TorrentFolder, "TorrentFolder"));
             failures.AddIfNotNull(TestFolder(Settings.WatchFolder, "WatchFolder"));

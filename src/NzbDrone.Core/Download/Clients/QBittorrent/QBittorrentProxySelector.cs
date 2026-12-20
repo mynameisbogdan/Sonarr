@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
-
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Cache;
 
@@ -8,32 +9,32 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
 {
     public interface IQBittorrentProxy
     {
-        bool IsApiSupported(QBittorrentSettings settings);
-        Version GetApiVersion(QBittorrentSettings settings);
-        string GetVersion(QBittorrentSettings settings);
-        QBittorrentPreferences GetConfig(QBittorrentSettings settings);
-        List<QBittorrentTorrent> GetTorrents(QBittorrentSettings settings);
-        bool IsTorrentLoaded(string hash, QBittorrentSettings settings);
-        QBittorrentTorrentProperties GetTorrentProperties(string hash, QBittorrentSettings settings);
-        List<QBittorrentTorrentFile> GetTorrentFiles(string hash, QBittorrentSettings settings);
+        Task<bool> IsApiSupported(QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task<Version> GetApiVersion(QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task<string> GetVersion(QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task<QBittorrentPreferences> GetConfig(QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task<List<QBittorrentTorrent>> GetTorrents(QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task<bool> IsTorrentLoaded(string hash, QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task<QBittorrentTorrentProperties> GetTorrentProperties(string hash, QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task<List<QBittorrentTorrentFile>> GetTorrentFiles(string hash, QBittorrentSettings settings, CancellationToken cancellationToken = default);
 
-        void AddTorrentFromUrl(string torrentUrl, TorrentSeedConfiguration seedConfiguration, QBittorrentSettings settings);
-        void AddTorrentFromFile(string fileName, byte[] fileContent, TorrentSeedConfiguration seedConfiguration, QBittorrentSettings settings);
+        Task AddTorrentFromUrl(string torrentUrl, TorrentSeedConfiguration seedConfiguration, QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task AddTorrentFromFile(string fileName, byte[] fileContent, TorrentSeedConfiguration seedConfiguration, QBittorrentSettings settings, CancellationToken cancellationToken = default);
 
-        void RemoveTorrent(string hash, bool removeData, QBittorrentSettings settings);
-        void SetTorrentLabel(string hash, string label, QBittorrentSettings settings);
-        void AddLabel(string label, QBittorrentSettings settings);
-        Dictionary<string, QBittorrentLabel> GetLabels(QBittorrentSettings settings);
-        void SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, QBittorrentSettings settings);
-        void MoveTorrentToTopInQueue(string hash, QBittorrentSettings settings);
-        void SetForceStart(string hash, bool enabled, QBittorrentSettings settings);
-        void AddTags(string hash, IEnumerable<string> tags, QBittorrentSettings settings);
+        Task RemoveTorrent(string hash, bool removeData, QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task SetTorrentLabel(string hash, string label, QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task AddLabel(string label, QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task<Dictionary<string, QBittorrentLabel>> GetLabels(QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task SetTorrentSeedingConfiguration(string hash, TorrentSeedConfiguration seedConfiguration, QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task MoveTorrentToTopInQueue(string hash, QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task SetForceStart(string hash, bool enabled, QBittorrentSettings settings, CancellationToken cancellationToken = default);
+        Task AddTags(string hash, IEnumerable<string> tags, QBittorrentSettings settings, CancellationToken cancellationToken = default);
     }
 
     public interface IQBittorrentProxySelector
     {
-        IQBittorrentProxy GetProxy(QBittorrentSettings settings, bool force = false);
-        Version GetApiVersion(QBittorrentSettings settings, bool force = false);
+        Task<IQBittorrentProxy> GetProxy(QBittorrentSettings settings, bool force = false, CancellationToken cancellationToken = default);
+        Task<Version> GetApiVersion(QBittorrentSettings settings, bool force = false, CancellationToken cancellationToken = default);
     }
 
     public class QBittorrentProxySelector : IQBittorrentProxySelector
@@ -56,17 +57,17 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             _proxyV2 = proxyV2;
         }
 
-        public IQBittorrentProxy GetProxy(QBittorrentSettings settings, bool force)
+        public async Task<IQBittorrentProxy> GetProxy(QBittorrentSettings settings, bool force, CancellationToken cancellationToken = default)
         {
-            return GetProxyCache(settings, force).Item1;
+            return (await GetProxyCache(settings, force, cancellationToken)).Item1;
         }
 
-        public Version GetApiVersion(QBittorrentSettings settings, bool force)
+        public async Task<Version> GetApiVersion(QBittorrentSettings settings, bool force, CancellationToken cancellationToken = default)
         {
-            return GetProxyCache(settings, force).Item2;
+            return (await GetProxyCache(settings, force, cancellationToken)).Item2;
         }
 
-        private Tuple<IQBittorrentProxy, Version> GetProxyCache(QBittorrentSettings settings, bool force)
+        private async Task<Tuple<IQBittorrentProxy, Version>> GetProxyCache(QBittorrentSettings settings, bool force, CancellationToken cancellationToken = default)
         {
             var proxyKey = $"{settings.Host}_{settings.Port}";
 
@@ -75,21 +76,21 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
                 _proxyCache.Remove(proxyKey);
             }
 
-            return _proxyCache.Get(proxyKey, () => FetchProxy(settings), TimeSpan.FromMinutes(10.0));
+            return await _proxyCache.GetAsync(proxyKey, token => FetchProxy(settings, token), TimeSpan.FromMinutes(10.0), cancellationToken);
         }
 
-        private Tuple<IQBittorrentProxy, Version> FetchProxy(QBittorrentSettings settings)
+        private async Task<Tuple<IQBittorrentProxy, Version>> FetchProxy(QBittorrentSettings settings, CancellationToken cancellationToken = default)
         {
-            if (_proxyV2.IsApiSupported(settings))
+            if (await _proxyV2.IsApiSupported(settings, cancellationToken))
             {
                 _logger.Trace("Using qbitTorrent API v2");
-                return Tuple.Create(_proxyV2, _proxyV2.GetApiVersion(settings));
+                return Tuple.Create(_proxyV2, await _proxyV2.GetApiVersion(settings, cancellationToken));
             }
 
-            if (_proxyV1.IsApiSupported(settings))
+            if (await _proxyV1.IsApiSupported(settings, cancellationToken))
             {
                 _logger.Trace("Using qbitTorrent API v1");
-                return Tuple.Create(_proxyV1, _proxyV1.GetApiVersion(settings));
+                return Tuple.Create(_proxyV1, await _proxyV1.GetApiVersion(settings, cancellationToken));
             }
 
             throw new DownloadClientException("Unable to determine qBittorrent API version");

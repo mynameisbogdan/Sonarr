@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -36,18 +38,20 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.TorrentClientBaseTests
         public override bool PreferTorrentFile => _preferTorrentFile;
         public void SetPreferTorrentFile(bool value) => _preferTorrentFile = value;
 
-        protected override string AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink) => hash;
-        protected override string AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent) => hash;
+        protected override Task<string> AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink, CancellationToken cancellationToken = default) => Task.FromResult(hash);
+        protected override Task<string> AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent, CancellationToken cancellationToken = default) => Task.FromResult(hash);
 
-        public override IEnumerable<DownloadClientItem> GetItems() => Enumerable.Empty<DownloadClientItem>();
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override IAsyncEnumerable<DownloadClientItem> GetItems(CancellationToken cancellationToken = default) => AsyncEnumerable.Empty<DownloadClientItem>();
+        public override Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
+            return Task.CompletedTask;
         }
 
-        public override DownloadClientInfo GetStatus() => new() { IsLocalhost = true };
+        public override Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default) => Task.FromResult(new DownloadClientInfo { IsLocalhost = true });
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
+            return Task.CompletedTask;
         }
     }
 }

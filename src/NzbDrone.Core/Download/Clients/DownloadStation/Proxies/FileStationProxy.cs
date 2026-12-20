@@ -1,4 +1,6 @@
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Http;
@@ -9,9 +11,9 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
 {
     public interface IFileStationProxy : IDiskStationProxy
     {
-        SharedFolderMapping GetSharedFolderMapping(string sharedFolder, DownloadStationSettings settings);
+        Task<SharedFolderMapping> GetSharedFolderMapping(string sharedFolder, DownloadStationSettings settings, CancellationToken cancellationToken = default);
 
-        FileStationListFileInfoResponse GetInfoFileOrDirectory(string path, DownloadStationSettings settings);
+        Task<FileStationListFileInfoResponse> GetInfoFileOrDirectory(string path, DownloadStationSettings settings, CancellationToken cancellationToken = default);
     }
 
     public class FileStationProxy : DiskStationProxyBase, IFileStationProxy
@@ -21,22 +23,22 @@ namespace NzbDrone.Core.Download.Clients.DownloadStation.Proxies
         {
         }
 
-        public SharedFolderMapping GetSharedFolderMapping(string sharedFolder, DownloadStationSettings settings)
+        public async Task<SharedFolderMapping> GetSharedFolderMapping(string sharedFolder, DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            var info = GetInfoFileOrDirectory(sharedFolder, settings);
+            var info = await GetInfoFileOrDirectory(sharedFolder, settings, cancellationToken);
 
             var physicalPath = info.Additional["real_path"].ToString();
 
             return new SharedFolderMapping(sharedFolder, physicalPath);
         }
 
-        public FileStationListFileInfoResponse GetInfoFileOrDirectory(string path, DownloadStationSettings settings)
+        public async Task<FileStationListFileInfoResponse> GetInfoFileOrDirectory(string path, DownloadStationSettings settings, CancellationToken cancellationToken = default)
         {
-            var requestBuilder = BuildRequest(settings, "getinfo", 2);
+            var requestBuilder = await BuildRequest(settings, "getinfo", 2, cancellationToken: cancellationToken);
             requestBuilder.AddQueryParam("path", new[] { path }.ToJson());
             requestBuilder.AddQueryParam("additional", "[\"real_path\"]");
 
-            var response = ProcessRequest<FileStationListResponse>(requestBuilder, $"get info of {path}", settings);
+            var response = await ProcessRequest<FileStationListResponse>(requestBuilder, $"get info of {path}", settings, cancellationToken);
 
             return response.Data.Files.First();
         }

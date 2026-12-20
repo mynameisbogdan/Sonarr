@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -44,13 +47,11 @@ namespace NzbDrone.Core.Download.Clients.Tribler
 
         public override bool PreferTorrentFile => false;
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override async IAsyncEnumerable<DownloadClientItem> GetItems([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var configAsync = _proxy.GetConfig(Settings);
+            var configAsync = await _proxy.GetConfig(Settings, cancellationToken);
 
-            var items = new List<DownloadClientItem>();
-
-            var downloads = _proxy.GetDownloads(Settings);
+            var downloads = await _proxy.GetDownloads(Settings, cancellationToken);
 
             foreach (var download in downloads)
             {
@@ -69,7 +70,7 @@ namespace NzbDrone.Core.Download.Clients.Tribler
                 };
 
                 // some concurrency could make this faster.
-                var files = _proxy.GetDownloadFiles(Settings, download);
+                var files = await _proxy.GetDownloadFiles(Settings, download, cancellationToken);
 
                 item.OutputPath = new OsPath(download.Destination);
 
@@ -149,20 +150,18 @@ namespace NzbDrone.Core.Download.Clients.Tribler
 
                 item.CanBeRemoved = item.CanMoveFiles = HasReachedSeedLimit(download, configAsync);
 
-                items.Add(item);
+                yield return item;
             }
-
-            return items;
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
-            _proxy.RemoveDownload(Settings, item, deleteData);
+            await _proxy.RemoveDownload(Settings, item, deleteData, cancellationToken);
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override async Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
-            var config = _proxy.GetConfig(Settings);
+            var config = await _proxy.GetConfig(Settings, cancellationToken);
             var destDir = config.Settings.LibTorrent.DownloadDefaults.SaveAS;
 
             if (Settings.TvCategory.IsNotNullOrWhiteSpace())
@@ -218,28 +217,28 @@ namespace NzbDrone.Core.Download.Clients.Tribler
             }
         }
 
-        protected override string AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink)
+        protected override async Task<string> AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink, CancellationToken cancellationToken = default)
         {
             var addDownloadRequestObject = new AddDownloadRequest
             {
-                Destination = GetDownloadDirectory(),
+                Destination = await GetDownloadDirectory(cancellationToken),
                 Uri = magnetLink,
                 SafeSeeding = Settings.SafeSeeding,
                 AnonymityHops = Settings.AnonymityLevel
             };
 
-            return _proxy.AddFromMagnetLink(Settings, addDownloadRequestObject);
+            return await _proxy.AddFromMagnetLink(Settings, addDownloadRequestObject, cancellationToken);
         }
 
-        protected override string AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent)
+        protected override Task<string> AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent, CancellationToken cancellationToken = default)
         {
             // TODO: Tribler 8.x does support adding from a torrent file, but it's not a simple put command.
             throw new NotSupportedException("Tribler does not support torrent files, only magnet links");
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
-            failures.AddIfNotNull(TestConnection());
+            failures.AddIfNotNull(await TestConnection(cancellationToken));
 
             if (failures.HasErrors())
             {
@@ -247,7 +246,7 @@ namespace NzbDrone.Core.Download.Clients.Tribler
             }
         }
 
-        protected string GetDownloadDirectory()
+        protected async Task<string> GetDownloadDirectory(CancellationToken cancellationToken = default)
         {
             if (Settings.TvDirectory.IsNotNullOrWhiteSpace())
             {
@@ -259,17 +258,17 @@ namespace NzbDrone.Core.Download.Clients.Tribler
                 return null;
             }
 
-            var config = _proxy.GetConfig(Settings);
+            var config = await _proxy.GetConfig(Settings, cancellationToken);
             var destDir = config.Settings.LibTorrent.DownloadDefaults.SaveAS;
 
             return $"{destDir.TrimEnd('/')}/{Settings.TvCategory}";
         }
 
-        protected ValidationFailure TestConnection()
+        protected async Task<ValidationFailure> TestConnection(CancellationToken cancellationToken = default)
         {
             try
             {
-                var downloads = GetItems();
+                var downloads = GetItems(cancellationToken).ToListAsync(cancellationToken);
                 return null;
             }
             catch (DownloadClientAuthenticationException ex)
@@ -287,7 +286,7 @@ namespace NzbDrone.Core.Download.Clients.Tribler
                     DetailedDescription = ex.Message
                 };
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Failed to test");
 

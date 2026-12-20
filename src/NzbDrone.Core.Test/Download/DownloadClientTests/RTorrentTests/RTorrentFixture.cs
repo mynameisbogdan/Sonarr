@@ -64,7 +64,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.RTorrentTests
 
             Mocker.GetMock<IRTorrentProxy>()
                   .Setup(s => s.HasHashTorrent(It.IsAny<string>(), It.IsAny<RTorrentSettings>()))
-                  .Returns(true);
+                  .ReturnsAsync(true);
         }
 
         protected virtual void GivenTorrents(List<RTorrentTorrent> torrents)
@@ -76,7 +76,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.RTorrentTests
 
             Mocker.GetMock<IRTorrentProxy>()
                 .Setup(s => s.GetTorrents(It.IsAny<RTorrentSettings>()))
-                .Returns(torrents);
+                .ReturnsAsync(torrents);
         }
 
         protected void PrepareClientToReturnDownloadingItem()
@@ -96,18 +96,18 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.RTorrentTests
         }
 
         [Test]
-        public void downloading_item_should_have_required_properties()
+        public async Task downloading_item_should_have_required_properties()
         {
             PrepareClientToReturnDownloadingItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyDownloading(item);
         }
 
         [Test]
-        public void completed_download_should_have_required_properties()
+        public async Task completed_download_should_have_required_properties()
         {
             PrepareClientToReturnCompletedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyCompleted(item);
         }
 

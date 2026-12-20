@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
@@ -98,20 +99,20 @@ namespace NzbDrone.Core.Download
         public abstract DownloadProtocol Protocol { get; }
 
         public abstract Task<string> Download(RemoteEpisode remoteEpisode, IIndexer indexer, CancellationToken cancellationToken = default);
-        public abstract IEnumerable<DownloadClientItem> GetItems();
+        public abstract IAsyncEnumerable<DownloadClientItem> GetItems(CancellationToken cancellationToken = default);
 
-        public virtual IEnumerable<DownloadClientFile> GetFiles(DownloadClientItem item)
+        public virtual IAsyncEnumerable<DownloadClientFile> GetFiles(DownloadClientItem item, CancellationToken cancellationToken = default)
         {
-            return Array.Empty<DownloadClientFile>();
+            return AsyncEnumerable.Empty<DownloadClientFile>();
         }
 
-        public virtual DownloadClientItem GetImportItem(DownloadClientItem item, DownloadClientItem previousImportAttempt)
+        public virtual Task<DownloadClientItem> GetImportItem(DownloadClientItem item, DownloadClientItem previousImportAttempt, CancellationToken cancellationToken = default)
         {
-            return item;
+            return Task.FromResult(item);
         }
 
-        public abstract void RemoveItem(DownloadClientItem item, bool deleteData);
-        public abstract DownloadClientInfo GetStatus();
+        public abstract Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default);
+        public abstract Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default);
 
         protected virtual void DeleteItemData(DownloadClientItem item)
         {
@@ -157,9 +158,9 @@ namespace NzbDrone.Core.Download
 
             try
             {
-                Test(failures);
+                Test(failures).GetAwaiter().GetResult();
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Test aborted due to exception");
                 failures.Add(new ValidationFailure(string.Empty, "Test was aborted due to an error: " + ex.Message));
@@ -168,7 +169,7 @@ namespace NzbDrone.Core.Download
             return new ValidationResult(failures);
         }
 
-        protected abstract void Test(List<ValidationFailure> failures);
+        protected abstract Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default);
 
         protected ValidationFailure TestFolder(string folder, string propertyName, bool mustBeWritable = true)
         {
@@ -192,9 +193,9 @@ namespace NzbDrone.Core.Download
             return null;
         }
 
-        public virtual void MarkItemAsImported(DownloadClientItem downloadClientItem)
+        public virtual Task MarkItemAsImported(DownloadClientItem downloadClientItem, CancellationToken cancellationToken = default)
         {
-            throw new NotSupportedException(this.Name + " does not support marking items as imported");
+            throw new NotSupportedException(Name + " does not support marking items as imported");
         }
     }
 }

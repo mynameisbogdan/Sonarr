@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -18,7 +20,6 @@ namespace NzbDrone.Core.Download.Clients.Transmission
     public class Transmission : TransmissionBase
     {
         public override string Name => "Transmission";
-        public override bool SupportsLabels => HasClientVersion(4, 0);
 
         public Transmission(ITransmissionProxy proxy,
                             ITorrentFileInfoReader torrentFileInfoReader,
@@ -33,9 +34,11 @@ namespace NzbDrone.Core.Download.Clients.Transmission
         {
         }
 
-        public override void MarkItemAsImported(DownloadClientItem downloadClientItem)
+        public override async Task<bool> HasLabelsSupport(CancellationToken cancellationToken = default) => await HasClientVersion(4, 0, cancellationToken);
+
+        public override async Task MarkItemAsImported(DownloadClientItem downloadClientItem, CancellationToken cancellationToken = default)
         {
-            if (!SupportsLabels)
+            if (!await HasLabelsSupport(cancellationToken))
             {
                 throw new NotSupportedException($"{Name} does not support marking items as imported");
             }
@@ -45,7 +48,8 @@ namespace NzbDrone.Core.Download.Clients.Transmission
                 Settings.TvImportedCategory != Settings.TvCategory)
             {
                 var hash = downloadClientItem.DownloadId.ToLowerInvariant();
-                var torrent = _proxy.GetTorrents(new[] { hash }, Settings).FirstOrDefault();
+                var torrents = await _proxy.GetTorrents(new[] { hash }, Settings, cancellationToken);
+                var torrent = torrents.FirstOrDefault();
 
                 if (torrent == null)
                 {
@@ -63,7 +67,7 @@ namespace NzbDrone.Core.Download.Clients.Transmission
                         labels.Remove(Settings.TvCategory);
                     }
 
-                    _proxy.SetTorrentLabels(hash, labels, Settings);
+                    await _proxy.SetTorrentLabels(hash, labels, Settings, cancellationToken);
                 }
                 catch (DownloadClientException ex)
                 {
@@ -72,9 +76,9 @@ namespace NzbDrone.Core.Download.Clients.Transmission
             }
         }
 
-        protected override ValidationFailure ValidateVersion()
+        protected override async Task<ValidationFailure> ValidateVersion(CancellationToken cancellationToken = default)
         {
-            var versionString = _proxy.GetClientVersion(Settings, true);
+            var versionString = await _proxy.GetClientVersion(Settings, true, cancellationToken);
 
             _logger.Debug("Transmission version information: {0}", versionString);
 

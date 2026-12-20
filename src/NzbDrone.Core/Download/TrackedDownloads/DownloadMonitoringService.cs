@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Common.TPL;
@@ -61,7 +63,7 @@ namespace NzbDrone.Core.Download.TrackedDownloads
             _manageCommandQueue.Push(new RefreshMonitoredDownloadsCommand(), CommandPriority.High);
         }
 
-        private void Refresh(CommandTrigger commandTrigger)
+        private async Task Refresh(CommandTrigger commandTrigger, CancellationToken cancellationToken = default)
         {
             _refreshDebounce.Pause();
             try
@@ -72,7 +74,7 @@ namespace NzbDrone.Core.Download.TrackedDownloads
 
                 foreach (var downloadClient in downloadClients)
                 {
-                    var clientTrackedDownloads = ProcessClientDownloads(downloadClient);
+                    var clientTrackedDownloads = await ProcessClientDownloads(downloadClient, cancellationToken);
 
                     trackedDownloads.AddRange(clientTrackedDownloads.Where(DownloadIsTrackable));
                 }
@@ -87,19 +89,19 @@ namespace NzbDrone.Core.Download.TrackedDownloads
             }
         }
 
-        private List<TrackedDownload> ProcessClientDownloads(IDownloadClient downloadClient)
+        private async Task<List<TrackedDownload>> ProcessClientDownloads(IDownloadClient downloadClient, CancellationToken cancellationToken = default)
         {
             var downloadClientItems = new List<DownloadClientItem>();
             var trackedDownloads = new List<TrackedDownload>();
 
             try
             {
-                downloadClientItems = downloadClient.GetItems().ToList();
+                downloadClientItems = await downloadClient.GetItems(cancellationToken).ToListAsync(cancellationToken);
 
                 _downloadClientStatusService.RecordSuccess(downloadClient.Definition.Id);
                 _trackedDownloadService.StopTrackingMissing(downloadClient.Definition.Id, downloadClientItems.Select(i => i.DownloadId).ToList());
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // TODO: Stop tracking items for the offline client
 
@@ -109,14 +111,14 @@ namespace NzbDrone.Core.Download.TrackedDownloads
 
             foreach (var downloadItem in downloadClientItems)
             {
-                var item = ProcessClientItem(downloadClient, downloadItem);
+                var item = await ProcessClientItem(downloadClient, downloadItem, cancellationToken);
                 trackedDownloads.AddIfNotNull(item);
             }
 
             return trackedDownloads;
         }
 
-        private TrackedDownload ProcessClientItem(IDownloadClient downloadClient, DownloadClientItem downloadItem)
+        private async Task<TrackedDownload> ProcessClientItem(IDownloadClient downloadClient, DownloadClientItem downloadItem, CancellationToken cancellationToken = default)
         {
             TrackedDownload trackedDownload = null;
 
@@ -129,10 +131,10 @@ namespace NzbDrone.Core.Download.TrackedDownloads
                 if (trackedDownload is { State: TrackedDownloadState.Downloading or TrackedDownloadState.ImportBlocked })
                 {
                     _failedDownloadService.Check(trackedDownload);
-                    _completedDownloadService.Check(trackedDownload);
+                    await _completedDownloadService.Check(trackedDownload, cancellationToken);
                 }
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not OperationCanceledException)
             {
                 _logger.Error(e, "Couldn't process tracked download {0}", downloadItem.Title);
             }
@@ -161,13 +163,13 @@ namespace NzbDrone.Core.Download.TrackedDownloads
 
         public void Execute(RefreshMonitoredDownloadsCommand message)
         {
-            Refresh(message.Trigger);
+            Refresh(message.Trigger).GetAwaiter().GetResult();
         }
 
         public void Execute(CheckForFinishedDownloadCommand message)
         {
             _logger.Warn("A third party app used the deprecated CheckForFinishedDownload command, it should be updated RefreshMonitoredDownloads instead");
-            Refresh(message.Trigger);
+            Refresh(message.Trigger).GetAwaiter().GetResult();
         }
 
         public void Handle(EpisodeGrabbedEvent message)

@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -32,11 +35,11 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
             _proxy = proxy;
         }
 
-        protected override string AddFromNzbFile(RemoteEpisode remoteEpisode, string filename, byte[] fileContent)
+        protected override async Task<string> AddFromNzbFile(RemoteEpisode remoteEpisode, string filename, byte[] fileContent, CancellationToken cancellationToken = default)
         {
             var priority = remoteEpisode.IsRecentEpisode() ? Settings.RecentTvPriority : Settings.OlderTvPriority;
 
-            var response = _proxy.DownloadNzb(fileContent, filename, priority, Settings);
+            var response = await _proxy.DownloadNzb(fileContent, filename, priority, Settings, cancellationToken);
 
             if (response == null)
             {
@@ -48,11 +51,9 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
 
         public override string Name => "NZBVortex";
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override async IAsyncEnumerable<DownloadClientItem> GetItems([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var vortexQueue = _proxy.GetQueue(30, Settings);
-
-            var queueItems = new List<DownloadClientItem>();
+            var vortexQueue = await _proxy.GetQueue(30, Settings, cancellationToken);
 
             foreach (var vortexQueueItem in vortexQueue)
             {
@@ -93,7 +94,7 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
                 }
                 }
 
-                queueItem.OutputPath = GetOutputPath(vortexQueueItem, queueItem);
+                queueItem.OutputPath = await GetOutputPath(vortexQueueItem, queueItem, cancellationToken);
 
                 if (vortexQueueItem.State == NzbVortexStateType.PasswordRequest)
                 {
@@ -105,62 +106,58 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
                     queueItem.RemainingTime = TimeSpan.Zero;
                 }
 
-                queueItems.Add(queueItem);
+                yield return queueItem;
             }
-
-            return queueItems;
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
             // Try to find the download by numerical ID, otherwise try by AddUUID
 
             if (int.TryParse(item.DownloadId, out var id))
             {
-                _proxy.Remove(id, deleteData, Settings);
+                await _proxy.Remove(id, deleteData, Settings, cancellationToken);
             }
             else
             {
-                var queue = _proxy.GetQueue(30, Settings);
+                var queue = await _proxy.GetQueue(30, Settings, cancellationToken);
                 var queueItem = queue.FirstOrDefault(c => c.AddUUID == item.DownloadId);
 
                 if (queueItem != null)
                 {
-                    _proxy.Remove(queueItem.Id, deleteData, Settings);
+                    await _proxy.Remove(queueItem.Id, deleteData, Settings, cancellationToken);
                 }
             }
         }
 
-        protected List<NzbVortexGroup> GetGroups()
+        protected async Task<List<NzbVortexGroup>> GetGroups(CancellationToken cancellationToken = default)
         {
-            return _proxy.GetGroups(Settings);
+            return await _proxy.GetGroups(Settings, cancellationToken);
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
-            var status = new DownloadClientInfo
+            return Task.FromResult(new DownloadClientInfo
             {
                 IsLocalhost = Settings.Host.IsLocalhostAddress()
-            };
-
-            return status;
+            });
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
-            failures.AddIfNotNull(TestConnection());
-            failures.AddIfNotNull(TestApiVersion());
-            failures.AddIfNotNull(TestAuthentication());
-            failures.AddIfNotNull(TestCategory());
+            failures.AddIfNotNull(await TestConnection(cancellationToken));
+            failures.AddIfNotNull(await TestApiVersion(cancellationToken));
+            failures.AddIfNotNull(await TestAuthentication(cancellationToken));
+            failures.AddIfNotNull(await TestCategory(cancellationToken));
         }
 
-        private ValidationFailure TestConnection()
+        private async Task<ValidationFailure> TestConnection(CancellationToken cancellationToken = default)
         {
             try
             {
-                _proxy.GetVersion(Settings);
+                await _proxy.GetVersion(Settings, cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Unable to connect to NZBVortex");
 
@@ -173,11 +170,11 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
             return null;
         }
 
-        private ValidationFailure TestApiVersion()
+        private async Task<ValidationFailure> TestApiVersion(CancellationToken cancellationToken = default)
         {
             try
             {
-                var response = _proxy.GetApiVersion(Settings);
+                var response = await _proxy.GetApiVersion(Settings, cancellationToken);
                 var version = new Version(response.ApiLevel);
 
                 if (version.Major < 2 || (version.Major == 2 && version.Minor < 3))
@@ -188,7 +185,7 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
                                 { { "clientName", Name }, { "requiredVersion", "2.3" }, { "reportedVersion", version } }));
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Unable to connect to NZBVortex");
                 return new NzbDroneValidationFailure("Host",  _localizationService.GetLocalizedString("DownloadClientValidationUnableToConnect", new Dictionary<string, object> { { "clientName", Name } }));
@@ -197,11 +194,11 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
             return null;
         }
 
-        private ValidationFailure TestAuthentication()
+        private async Task<ValidationFailure> TestAuthentication(CancellationToken cancellationToken = default)
         {
             try
             {
-                _proxy.GetQueue(1, Settings);
+                await _proxy.GetQueue(1, Settings, cancellationToken);
             }
             catch (NzbVortexAuthenticationException)
             {
@@ -211,9 +208,9 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
             return null;
         }
 
-        private ValidationFailure TestCategory()
+        private async Task<ValidationFailure> TestCategory(CancellationToken cancellationToken = default)
         {
-            var group = GetGroups().FirstOrDefault(c => c.GroupName == Settings.TvCategory);
+            var group = (await GetGroups(cancellationToken)).FirstOrDefault(c => c.GroupName == Settings.TvCategory);
 
             if (group == null)
             {
@@ -229,7 +226,7 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
             return null;
         }
 
-        private OsPath GetOutputPath(NzbVortexQueueItem vortexQueueItem, DownloadClientItem queueItem)
+        private async Task<OsPath> GetOutputPath(NzbVortexQueueItem vortexQueueItem, DownloadClientItem queueItem, CancellationToken cancellationToken = default)
         {
             var outputPath = _remotePathMappingService.RemapRemoteToLocal(Settings.Host, new OsPath(vortexQueueItem.DestinationPath));
 
@@ -244,7 +241,7 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
                 return new OsPath(null);
             }
 
-            var filesResponse = _proxy.GetFiles(vortexQueueItem.Id, Settings);
+            var filesResponse = await _proxy.GetFiles(vortexQueueItem.Id, Settings, cancellationToken);
 
             if (filesResponse.Count > 1)
             {

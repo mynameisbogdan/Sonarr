@@ -36,7 +36,7 @@ namespace NzbDrone.Core.Download
 
         public override DownloadProtocol Protocol => DownloadProtocol.Usenet;
 
-        protected abstract string AddFromNzbFile(RemoteEpisode remoteEpisode, string filename, byte[] fileContent);
+        protected abstract Task<string> AddFromNzbFile(RemoteEpisode remoteEpisode, string filename, byte[] fileContent, CancellationToken cancellationToken = default);
 
         public override async Task<string> Download(RemoteEpisode remoteEpisode, IIndexer indexer, CancellationToken cancellationToken = default)
         {
@@ -88,7 +88,7 @@ namespace NzbDrone.Core.Download
             _nzbValidationService.Validate(filename, nzbData);
 
             _logger.Info("Adding report [{0}] to the queue.", remoteEpisode.Release.Title);
-            return AddFromNzbFile(remoteEpisode, filename, nzbData);
+            return await AddFromNzbFile(remoteEpisode, filename, nzbData, cancellationToken);
         }
     }
 }

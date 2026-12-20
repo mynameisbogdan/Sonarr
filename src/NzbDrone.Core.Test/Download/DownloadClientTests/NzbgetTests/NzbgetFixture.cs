@@ -86,14 +86,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
 
             Mocker.GetMock<INzbgetProxy>()
                 .Setup(s => s.GetGlobalStatus(It.IsAny<NzbgetSettings>()))
-                .Returns(new NzbgetGlobalStatus
+                .ReturnsAsync(new NzbgetGlobalStatus
                 {
                     DownloadRate = 7000000
                 });
 
             Mocker.GetMock<INzbgetProxy>()
                 .Setup(v => v.GetVersion(It.IsAny<NzbgetSettings>()))
-                .Returns("14.0");
+                .ReturnsAsync("14.0");
 
             _configItems = new Dictionary<string, string>();
             _configItems.Add("Category1.Name", "tv");
@@ -101,21 +101,21 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
 
             Mocker.GetMock<INzbgetProxy>()
                 .Setup(v => v.GetConfig(It.IsAny<NzbgetSettings>()))
-                .Returns(_configItems);
+                .ReturnsAsync(_configItems);
         }
 
         protected void GivenFailedDownload()
         {
             Mocker.GetMock<INzbgetProxy>()
                 .Setup(s => s.DownloadNzb(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<NzbgetSettings>()))
-                .Returns((string)null);
+                .ReturnsAsync((string)null);
         }
 
         protected void GivenSuccessfulDownload()
         {
             Mocker.GetMock<INzbgetProxy>()
                 .Setup(s => s.DownloadNzb(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<NzbgetSettings>()))
-                .Returns(Guid.NewGuid().ToString().Replace("-", ""));
+                .ReturnsAsync(Guid.NewGuid().ToString().Replace("-", ""));
         }
 
         protected virtual void GivenQueue(NzbgetQueueItem queue)
@@ -129,7 +129,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
 
             Mocker.GetMock<INzbgetProxy>()
                 .Setup(s => s.GetQueue(It.IsAny<NzbgetSettings>()))
-                .Returns(list);
+                .ReturnsAsync(list);
         }
 
         protected virtual void GivenHistory(NzbgetHistoryItem history)
@@ -143,20 +143,22 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
 
             Mocker.GetMock<INzbgetProxy>()
                 .Setup(s => s.GetHistory(It.IsAny<NzbgetSettings>()))
-                .Returns(list);
+                .ReturnsAsync(list);
         }
 
         [Test]
-        public void GetItems_should_return_no_items_when_queue_is_empty()
+        public async Task GetItems_should_return_no_items_when_queue_is_empty()
         {
             GivenQueue(null);
             GivenHistory(null);
 
-            Subject.GetItems().Should().BeEmpty();
+            var items = await Subject.GetItems().ToListAsync();
+
+            items.Should().BeEmpty();
         }
 
         [Test]
-        public void RemoveItem_should_delete_folder()
+        public async Task RemoveItem_should_delete_folder()
         {
             GivenQueue(null);
             GivenHistory(_completed);
@@ -165,21 +167,21 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
                 .Setup(v => v.FolderExists(It.IsAny<string>()))
                 .Returns(true);
 
-            Subject.RemoveItem(_downloadClientItem, true);
+            await Subject.RemoveItem(_downloadClientItem, true);
 
             Mocker.GetMock<IDiskProvider>()
                 .Verify(v => v.DeleteFolder(It.IsAny<string>(), true), Times.Once());
         }
 
         [Test]
-        public void queued_item_should_have_required_properties()
+        public async Task queued_item_should_have_required_properties()
         {
             _queued.ActiveDownloads = 0;
 
             GivenQueue(_queued);
             GivenHistory(null);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             VerifyQueued(result);
 
@@ -188,14 +190,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
         }
 
         [Test]
-        public void paused_item_should_have_required_properties()
+        public async Task paused_item_should_have_required_properties()
         {
             _queued.PausedSizeLo = _queued.RemainingSizeLo;
 
             GivenQueue(_queued);
             GivenHistory(null);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             VerifyPaused(result);
 
@@ -204,14 +206,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
         }
 
         [Test]
-        public void downloading_item_should_have_required_properties()
+        public async Task downloading_item_should_have_required_properties()
         {
             _queued.ActiveDownloads = 1;
 
             GivenQueue(_queued);
             GivenHistory(null);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             VerifyDownloading(result);
 
@@ -220,7 +222,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
         }
 
         [Test]
-        public void post_processing_item_should_have_required_properties()
+        public async Task post_processing_item_should_have_required_properties()
         {
             _queued.ActiveDownloads = 1;
 
@@ -229,19 +231,19 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
 
             _queued.RemainingSizeLo = 0;
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             result.CanBeRemoved.Should().BeTrue();
             result.CanMoveFiles.Should().BeTrue();
         }
 
         [Test]
-        public void completed_download_should_have_required_properties()
+        public async Task completed_download_should_have_required_properties()
         {
             GivenQueue(null);
             GivenHistory(_completed);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             VerifyCompleted(result);
 
@@ -250,83 +252,83 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
         }
 
         [Test]
-        public void failed_item_should_have_required_properties()
+        public async Task failed_item_should_have_required_properties()
         {
             GivenQueue(null);
             GivenHistory(_failed);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             VerifyFailed(result);
         }
 
         [Test]
-        public void should_report_deletestatus_health_as_failed()
+        public async Task should_report_deletestatus_health_as_failed()
         {
             _completed.DeleteStatus = "HEALTH";
 
             GivenQueue(null);
             GivenHistory(_completed);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             result.Status.Should().Be(DownloadItemStatus.Failed);
         }
 
         [Test]
-        public void should_report_deletestatus_dupe_as_failed()
+        public async Task should_report_deletestatus_dupe_as_failed()
         {
             _completed.DeleteStatus = "DUPE";
 
             GivenQueue(null);
             GivenHistory(_completed);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             result.Status.Should().Be(DownloadItemStatus.Failed);
         }
 
         [Test]
-        public void should_report_deletestatus_copy_as_failed()
+        public async Task should_report_deletestatus_copy_as_failed()
         {
             _completed.DeleteStatus = "COPY";
 
             GivenQueue(null);
             GivenHistory(_completed);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             result.Status.Should().Be(DownloadItemStatus.Failed);
         }
 
         [Test]
-        public void should_report_unpackstatus_freespace_as_warning()
+        public async Task should_report_unpackstatus_freespace_as_warning()
         {
             _completed.UnpackStatus = "SPACE";
 
             GivenQueue(null);
             GivenHistory(_completed);
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.First().Status.Should().Be(DownloadItemStatus.Warning);
         }
 
         [Test]
-        public void should_report_movestatus_failure_as_warning()
+        public async Task should_report_movestatus_failure_as_warning()
         {
             _completed.MoveStatus = "FAILURE";
 
             GivenQueue(null);
             GivenHistory(_completed);
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.First().Status.Should().Be(DownloadItemStatus.Warning);
         }
 
         [Test]
-        public void should_report_scriptstatus_failure_as_failed()
+        public async Task should_report_scriptstatus_failure_as_failed()
         {
             // TODO: We would love to have a way to distinguish between scripts reporting video corruption, or some internal script error.
             // That way we could return Warning instead of Failed to notify the user to take action.
@@ -336,13 +338,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
             GivenQueue(null);
             GivenHistory(_completed);
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.First().Status.Should().Be(DownloadItemStatus.Failed);
         }
 
         [Test]
-        public void should_pass_script_status_to_history_message()
+        public async Task should_pass_script_status_to_history_message()
         {
             Dictionary<string, object> tokens = null;
 
@@ -356,7 +358,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
             GivenQueue(null);
             GivenHistory(_completed);
 
-            Subject.GetItems();
+            await Subject.GetItems().ToListAsync();
 
             tokens.Should().Contain("scriptStatus", "WARNING");
         }
@@ -384,22 +386,22 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
         }
 
         [Test]
-        public void GetItems_should_ignore_downloads_from_other_categories()
+        public async Task GetItems_should_ignore_downloads_from_other_categories()
         {
             _completed.Category = "mycat";
 
             GivenQueue(null);
             GivenHistory(_completed);
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().BeEmpty();
         }
 
         [Test]
-        public void should_return_status_with_outputdir()
+        public async Task should_return_status_with_outputdir()
         {
-            var result = Subject.GetStatus();
+            var result = await Subject.GetStatus();
 
             result.IsLocalhost.Should().BeTrue();
             result.OutputRootFolders.Should().NotBeNull();
@@ -407,13 +409,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
         }
 
         [Test]
-        public void should_return_status_with_mounted_outputdir()
+        public async Task should_return_status_with_mounted_outputdir()
         {
             Mocker.GetMock<IRemotePathMappingService>()
                 .Setup(v => v.RemapRemoteToLocal("127.0.0.1", It.IsAny<OsPath>()))
                 .Returns(new OsPath(@"O:\mymount".AsOsAgnostic()));
 
-            var result = Subject.GetStatus();
+            var result = await Subject.GetStatus();
 
             result.IsLocalhost.Should().BeTrue();
             result.OutputRootFolders.Should().NotBeNull();
@@ -421,7 +423,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
         }
 
         [Test]
-        public void should_remap_storage_if_mounted()
+        public async Task should_remap_storage_if_mounted()
         {
             Mocker.GetMock<IRemotePathMappingService>()
                 .Setup(v => v.RemapRemoteToLocal("127.0.0.1", It.IsAny<OsPath>()))
@@ -430,33 +432,37 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
             GivenQueue(null);
             GivenHistory(_completed);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             result.OutputPath.Should().Be(@"O:\mymount\Droned.S01E01.Pilot.1080p.WEB-DL-DRONE".AsOsAgnostic());
         }
 
         [Test]
-        public void should_use_dest_dir_if_final_dir_is_null()
+        public async Task should_use_dest_dir_if_final_dir_is_null()
         {
             GivenQueue(null);
             GivenHistory(_completed);
 
-            Subject.GetItems().First().OutputPath.Should().Be(_completed.DestDir);
+            var item = await Subject.GetItems().FirstAsync();
+
+            item.OutputPath.Should().Be(_completed.DestDir);
         }
 
         [Test]
-        public void should_use_dest_dir_if_final_dir_is_not_set()
+        public async Task should_use_dest_dir_if_final_dir_is_not_set()
         {
             _completed.FinalDir = string.Empty;
 
             GivenQueue(null);
             GivenHistory(_completed);
 
-            Subject.GetItems().First().OutputPath.Should().Be(_completed.DestDir);
+            var item = await Subject.GetItems().FirstAsync();
+
+            item.OutputPath.Should().Be(_completed.DestDir);
         }
 
         [Test]
-        public void should_report_deletestatus_manual_with_markstatus_bad_as_failed()
+        public async Task should_report_deletestatus_manual_with_markstatus_bad_as_failed()
         {
             _completed.DeleteStatus = "MANUAL";
             _completed.MarkStatus = "BAD";
@@ -464,31 +470,34 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
             GivenQueue(null);
             GivenHistory(_completed);
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             result.Status.Should().Be(DownloadItemStatus.Failed);
         }
 
         [Test]
-        public void should_ignore_deletestatus_manual_without_markstatus()
+        public async Task should_ignore_deletestatus_manual_without_markstatus()
         {
             _completed.DeleteStatus = "MANUAL";
 
             GivenQueue(null);
             GivenHistory(_completed);
 
-            Subject.GetItems().Should().BeEmpty();
+            var items = await Subject.GetItems().ToListAsync();
+
+            items.Should().BeEmpty();
         }
 
         [Test]
-        public void should_use_final_dir_when_set_instead_of_dest_dir()
+        public async Task should_use_final_dir_when_set_instead_of_dest_dir()
         {
             _completed.FinalDir = "/remote/mount/tv2/Droned.S01E01.Pilot.1080p.WEB-DL-DRONE";
 
             GivenQueue(null);
             GivenHistory(_completed);
 
-            Subject.GetItems().First().OutputPath.Should().Be(_completed.FinalDir);
+            var item = await Subject.GetItems().FirstAsync();
+            item.OutputPath.Should().Be(_completed.FinalDir);
         }
 
         [TestCase("11.0", false)]
@@ -499,7 +508,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.NzbgetTests
         {
             Mocker.GetMock<INzbgetProxy>()
                 .Setup(v => v.GetVersion(It.IsAny<NzbgetSettings>()))
-                .Returns(version);
+                .ReturnsAsync(version);
 
             var error = Subject.Test();
 

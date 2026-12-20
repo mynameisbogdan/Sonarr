@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
@@ -32,21 +33,21 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
 
             Mocker.GetMock<IFileStationProxy>()
                   .Setup(f => f.GetSharedFolderMapping(_sharedFolder.FullPath, It.IsAny<DownloadStationSettings>()))
-                  .Returns(new SharedFolderMapping(_sharedFolder.FullPath, _physicalPath.FullPath));
+                  .ReturnsAsync(new SharedFolderMapping(_sharedFolder.FullPath, _physicalPath.FullPath));
         }
 
         [Test]
         public void should_throw_when_cannot_resolve_shared_folder()
         {
-            Assert.Throws(Is.InstanceOf<Exception>(), () => Subject.RemapToFullPath(new OsPath("/unknownFolder"), _settings, _serialNumber));
+            Assert.ThrowsAsync(Is.InstanceOf<Exception>(), () => Subject.RemapToFullPath(new OsPath("/unknownFolder"), _settings, _serialNumber));
 
             ExceptionVerification.ExpectedWarns(1);
         }
 
         [Test]
-        public void should_return_valid_sharedfolder()
+        public async Task should_return_valid_sharedfolder()
         {
-            var mapping = Subject.RemapToFullPath(_sharedFolder, _settings, "abc");
+            var mapping = await Subject.RemapToFullPath(_sharedFolder, _settings, "abc");
 
             mapping.Should().Be(_physicalPath);
 
@@ -55,19 +56,19 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.DownloadStationTests
         }
 
         [Test]
-        public void should_cache_mapping()
+        public async Task should_cache_mapping()
         {
-            Subject.RemapToFullPath(_sharedFolder, _settings, "abc");
-            Subject.RemapToFullPath(_sharedFolder, _settings, "abc");
+            await Subject.RemapToFullPath(_sharedFolder, _settings, "abc");
+            await Subject.RemapToFullPath(_sharedFolder, _settings, "abc");
 
             Mocker.GetMock<IFileStationProxy>()
                   .Verify(f => f.GetSharedFolderMapping(It.IsAny<string>(), It.IsAny<DownloadStationSettings>()), Times.Once());
         }
 
         [Test]
-        public void should_remap_subfolder()
+        public async Task should_remap_subfolder()
         {
-            var mapping = Subject.RemapToFullPath(_sharedFolder + "sub", _settings, "abc");
+            var mapping = await Subject.RemapToFullPath(_sharedFolder + "sub", _settings, "abc");
 
             mapping.Should().Be(_physicalPath + "sub");
         }

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json;
 using NLog;
 using NzbDrone.Common.Extensions;
@@ -11,14 +13,14 @@ namespace NzbDrone.Core.Download.Clients.RQBit
 {
     public interface IRQbitProxy
     {
-        bool IsApiSupported(RQbitSettings settings);
-        string GetVersion(RQbitSettings settings);
-        List<RQBitTorrent> GetTorrents(RQbitSettings settings);
-        void RemoveTorrent(string hash, bool removeData, RQbitSettings settings);
-        string AddTorrentFromUrl(string torrentUrl, RQbitSettings settings);
-        string AddTorrentFromFile(string fileName, byte[] fileContent, RQbitSettings settings);
-        void SetTorrentLabel(string hash, string label, RQbitSettings settings);
-        bool HasHashTorrent(string hash, RQbitSettings settings);
+        Task<bool> IsApiSupported(RQbitSettings settings, CancellationToken cancellationToken = default);
+        Task<string> GetVersion(RQbitSettings settings, CancellationToken cancellationToken = default);
+        Task<List<RQBitTorrent>> GetTorrents(RQbitSettings settings, CancellationToken cancellationToken = default);
+        Task RemoveTorrent(string hash, bool removeData, RQbitSettings settings, CancellationToken cancellationToken = default);
+        Task<string> AddTorrentFromUrl(string torrentUrl, RQbitSettings settings, CancellationToken cancellationToken = default);
+        Task<string> AddTorrentFromFile(string fileName, byte[] fileContent, RQbitSettings settings, CancellationToken cancellationToken = default);
+        Task SetTorrentLabel(string hash, string label, RQbitSettings settings, CancellationToken cancellationToken = default);
+        Task<bool> HasHashTorrent(string hash, RQbitSettings settings, CancellationToken cancellationToken = default);
     }
 
     public class RQbitProxy : IRQbitProxy
@@ -32,14 +34,14 @@ namespace NzbDrone.Core.Download.Clients.RQBit
             _logger = logger;
         }
 
-        public bool IsApiSupported(RQbitSettings settings)
+        public async Task<bool> IsApiSupported(RQbitSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("");
             request.SuppressHttpError = true;
 
             try
             {
-                var response = _httpClient.Get(request.Build());
+                var response = await _httpClient.GetAsync(request.Build(), cancellationToken);
 
                 // Check if we can connect and get a valid response
                 if (response.StatusCode == HttpStatusCode.OK)
@@ -50,17 +52,17 @@ namespace NzbDrone.Core.Download.Clients.RQBit
 
                 return false;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Debug(ex, "RQBit API not supported or not reachable");
                 return false;
             }
         }
 
-        public string GetVersion(RQbitSettings settings)
+        public async Task<string> GetVersion(RQbitSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("");
-            var response = _httpClient.Get(request.Build());
+            var response = await _httpClient.GetAsync(request.Build(), cancellationToken);
 
             if (response.StatusCode == HttpStatusCode.OK)
             {
@@ -75,11 +77,11 @@ namespace NzbDrone.Core.Download.Clients.RQBit
             return string.Empty;
         }
 
-        public List<RQBitTorrent> GetTorrents(RQbitSettings settings)
+        public async Task<List<RQBitTorrent>> GetTorrents(RQbitSettings settings, CancellationToken cancellationToken = default)
         {
             var result = new List<RQBitTorrent>();
             var request = BuildRequest(settings).Resource("/torrents?with_stats=true");
-            var response = _httpClient.Get(request.Build());
+            var response = await _httpClient.GetAsync(request.Build(), cancellationToken);
 
             if (response.StatusCode != HttpStatusCode.OK)
             {
@@ -134,7 +136,7 @@ namespace NzbDrone.Core.Download.Clients.RQBit
 
                         result.Add(torrent);
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         _logger.Error(ex, "Failed to process torrent {0}", torrentWithStats.InfoHash);
                     }
@@ -144,18 +146,18 @@ namespace NzbDrone.Core.Download.Clients.RQBit
             return result;
         }
 
-        public void RemoveTorrent(string infoHash, bool removeData, RQbitSettings settings)
+        public async Task RemoveTorrent(string infoHash, bool removeData, RQbitSettings settings, CancellationToken cancellationToken = default)
         {
             var endpoint = removeData ? "/delete" : "/forget";
             var itemRequest = BuildRequest(settings).Resource("/torrents/" + infoHash + endpoint);
-            _httpClient.Post(itemRequest.Build());
+            await _httpClient.PostAsync(itemRequest.Build(), cancellationToken);
         }
 
-        public string AddTorrentFromUrl(string torrentUrl, RQbitSettings settings)
+        public async Task<string> AddTorrentFromUrl(string torrentUrl, RQbitSettings settings, CancellationToken cancellationToken = default)
         {
             var itemRequest = BuildRequest(settings).Resource("/torrents?overwrite=true").Post().Build();
             itemRequest.SetContent(torrentUrl);
-            var httpResponse = _httpClient.Post(itemRequest);
+            var httpResponse = await _httpClient.PostAsync(itemRequest, cancellationToken);
 
             if (httpResponse.StatusCode != HttpStatusCode.OK)
             {
@@ -172,14 +174,14 @@ namespace NzbDrone.Core.Download.Clients.RQBit
             return response.Details.InfoHash;
         }
 
-        public string AddTorrentFromFile(string fileName, byte[] fileContent, RQbitSettings settings)
+        public async Task<string> AddTorrentFromFile(string fileName, byte[] fileContent, RQbitSettings settings, CancellationToken cancellationToken = default)
         {
             var itemRequest = BuildRequest(settings)
                 .Post()
                 .Resource("/torrents?overwrite=true")
                 .Build();
             itemRequest.SetContent(fileContent);
-            var httpResponse = _httpClient.Post(itemRequest);
+            var httpResponse = await _httpClient.PostAsync(itemRequest, cancellationToken);
 
             if (httpResponse.StatusCode != HttpStatusCode.OK)
             {
@@ -196,15 +198,17 @@ namespace NzbDrone.Core.Download.Clients.RQBit
             return response.Details.InfoHash;
         }
 
-        public void SetTorrentLabel(string hash, string label, RQbitSettings settings)
+        public Task SetTorrentLabel(string hash, string label, RQbitSettings settings, CancellationToken cancellationToken = default)
         {
             _logger.Warn("Torrent labels currently unsupported by RQBit");
+
+            return Task.CompletedTask;
         }
 
-        public bool HasHashTorrent(string hash, RQbitSettings settings)
+        public async Task<bool> HasHashTorrent(string hash, RQbitSettings settings, CancellationToken cancellationToken = default)
         {
             var result = true;
-            var rqBitTorrentResponse = GetTorrent(hash, settings);
+            var rqBitTorrentResponse = await GetTorrent(hash, settings, cancellationToken);
             if (rqBitTorrentResponse == null || rqBitTorrentResponse.InfoHash.IsNullOrWhiteSpace())
             {
                 result = false;
@@ -213,10 +217,10 @@ namespace NzbDrone.Core.Download.Clients.RQBit
             return result;
         }
 
-        private TorrentResponse GetTorrent(string infoHash, RQbitSettings settings)
+        private async Task<TorrentResponse> GetTorrent(string infoHash, RQbitSettings settings, CancellationToken cancellationToken = default)
         {
             var itemRequest = BuildRequest(settings).Resource("/torrents/" + infoHash);
-            var itemResponse = _httpClient.Get(itemRequest.Build());
+            var itemResponse = await _httpClient.GetAsync(itemRequest.Build(), cancellationToken);
 
             if (itemResponse.StatusCode != HttpStatusCode.OK)
             {

@@ -1,6 +1,8 @@
 using System;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json;
 using NLog;
 using NzbDrone.Common.Extensions;
@@ -13,15 +15,15 @@ namespace NzbDrone.Core.Download.Clients.Sabnzbd
     public interface ISabnzbdProxy
     {
         string GetBaseUrl(SabnzbdSettings settings, string relativePath = null);
-        SabnzbdAddResponse DownloadNzb(byte[] nzbData, string filename, string category, int priority, SabnzbdSettings settings);
-        void RemoveFromQueue(string id, bool deleteData, SabnzbdSettings settings);
-        void RemoveFromHistory(string id, bool deleteData, bool deletePermanently, SabnzbdSettings settings);
-        string GetVersion(SabnzbdSettings settings);
-        SabnzbdConfig GetConfig(SabnzbdSettings settings);
-        SabnzbdFullStatus GetFullStatus(SabnzbdSettings settings);
-        SabnzbdQueue GetQueue(int start, int limit, SabnzbdSettings settings);
-        SabnzbdHistory GetHistory(int start, int limit, SabnzbdSettings settings);
-        string RetryDownload(string id, SabnzbdSettings settings);
+        Task<SabnzbdAddResponse> DownloadNzb(byte[] nzbData, string filename, string category, int priority, SabnzbdSettings settings, CancellationToken cancellationToken = default);
+        Task RemoveFromQueue(string id, bool deleteData, SabnzbdSettings settings, CancellationToken cancellationToken = default);
+        Task RemoveFromHistory(string id, bool deleteData, bool deletePermanently, SabnzbdSettings settings, CancellationToken cancellationToken = default);
+        Task<string> GetVersion(SabnzbdSettings settings, CancellationToken cancellationToken = default);
+        Task<SabnzbdConfig> GetConfig(SabnzbdSettings settings, CancellationToken cancellationToken = default);
+        Task<SabnzbdFullStatus> GetFullStatus(SabnzbdSettings settings, CancellationToken cancellationToken = default);
+        Task<SabnzbdQueue> GetQueue(int start, int limit, SabnzbdSettings settings, CancellationToken cancellationToken = default);
+        Task<SabnzbdHistory> GetHistory(int start, int limit, SabnzbdSettings settings, CancellationToken cancellationToken = default);
+        Task<string> RetryDownload(string id, SabnzbdSettings settings, CancellationToken cancellationToken = default);
     }
 
     public class SabnzbdProxy : ISabnzbdProxy
@@ -43,7 +45,7 @@ namespace NzbDrone.Core.Download.Clients.Sabnzbd
             return baseUrl;
         }
 
-        public SabnzbdAddResponse DownloadNzb(byte[] nzbData, string filename, string category, int priority, SabnzbdSettings settings)
+        public async Task<SabnzbdAddResponse> DownloadNzb(byte[] nzbData, string filename, string category, int priority, SabnzbdSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest("addfile", settings).Post();
 
@@ -52,7 +54,7 @@ namespace NzbDrone.Core.Download.Clients.Sabnzbd
 
             request.AddFormUpload("name", filename, nzbData, "application/x-nzb");
 
-            if (!Json.TryDeserialize<SabnzbdAddResponse>(ProcessRequest(request, settings), out var response))
+            if (!Json.TryDeserialize<SabnzbdAddResponse>(await ProcessRequest(request, settings, cancellationToken), out var response))
             {
                 response = new SabnzbdAddResponse();
                 response.Status = true;
@@ -61,17 +63,17 @@ namespace NzbDrone.Core.Download.Clients.Sabnzbd
             return response;
         }
 
-        public void RemoveFromQueue(string id, bool deleteData, SabnzbdSettings settings)
+        public async Task RemoveFromQueue(string id, bool deleteData, SabnzbdSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest("queue", settings);
             request.AddQueryParam("name", "delete");
             request.AddQueryParam("del_files", deleteData ? 1 : 0);
             request.AddQueryParam("value", id);
 
-            ProcessRequest(request, settings);
+            await ProcessRequest(request, settings, cancellationToken);
         }
 
-        public void RemoveFromHistory(string id, bool deleteData, bool deletePermanently, SabnzbdSettings settings)
+        public async Task RemoveFromHistory(string id, bool deleteData, bool deletePermanently, SabnzbdSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest("history", settings);
             request.AddQueryParam("name", "delete");
@@ -79,14 +81,14 @@ namespace NzbDrone.Core.Download.Clients.Sabnzbd
             request.AddQueryParam("value", id);
             request.AddQueryParam("archive", deletePermanently ? 0 : 1);
 
-            ProcessRequest(request, settings);
+            await ProcessRequest(request, settings, cancellationToken);
         }
 
-        public string GetVersion(SabnzbdSettings settings)
+        public async Task<string> GetVersion(SabnzbdSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest("version", settings);
 
-            if (!Json.TryDeserialize<SabnzbdVersionResponse>(ProcessRequest(request, settings), out var response))
+            if (!Json.TryDeserialize<SabnzbdVersionResponse>(await ProcessRequest(request, settings, cancellationToken), out var response))
             {
                 response = new SabnzbdVersionResponse();
             }
@@ -94,26 +96,26 @@ namespace NzbDrone.Core.Download.Clients.Sabnzbd
             return response.Version;
         }
 
-        public SabnzbdConfig GetConfig(SabnzbdSettings settings)
+        public async Task<SabnzbdConfig> GetConfig(SabnzbdSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest("get_config", settings);
 
-            var response = Json.Deserialize<SabnzbdConfigResponse>(ProcessRequest(request, settings));
+            var response = Json.Deserialize<SabnzbdConfigResponse>(await ProcessRequest(request, settings, cancellationToken));
 
             return response.Config;
         }
 
-        public SabnzbdFullStatus GetFullStatus(SabnzbdSettings settings)
+        public async Task<SabnzbdFullStatus> GetFullStatus(SabnzbdSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest("fullstatus", settings);
             request.AddQueryParam("skip_dashboard", "1");
 
-            var response = Json.Deserialize<SabnzbdFullStatusResponse>(ProcessRequest(request, settings));
+            var response = Json.Deserialize<SabnzbdFullStatusResponse>(await ProcessRequest(request, settings, cancellationToken));
 
             return response.Status;
         }
 
-        public SabnzbdQueue GetQueue(int start, int limit, SabnzbdSettings settings)
+        public async Task<SabnzbdQueue> GetQueue(int start, int limit, SabnzbdSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest("queue", settings);
             request.AddQueryParam("start", start);
@@ -124,10 +126,12 @@ namespace NzbDrone.Core.Download.Clients.Sabnzbd
                 request.AddQueryParam("category", settings.TvCategory);
             }
 
-            return ProcessRequest<SabnzbdQueueResponse>(request, settings).Queue;
+            var response = await ProcessRequest<SabnzbdQueueResponse>(request, settings, cancellationToken);
+
+            return response.Queue;
         }
 
-        public SabnzbdHistory GetHistory(int start, int limit, SabnzbdSettings settings)
+        public async Task<SabnzbdHistory> GetHistory(int start, int limit, SabnzbdSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest("history", settings);
             request.AddQueryParam("start", start);
@@ -138,15 +142,17 @@ namespace NzbDrone.Core.Download.Clients.Sabnzbd
                 request.AddQueryParam("category", settings.TvCategory);
             }
 
-            return ProcessRequest<SabnzbdHistoryResponse>(request, settings).History;
+            var response = await ProcessRequest<SabnzbdHistoryResponse>(request, settings, cancellationToken);
+
+            return response.History;
         }
 
-        public string RetryDownload(string id, SabnzbdSettings settings)
+        public async Task<string> RetryDownload(string id, SabnzbdSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest("retry", settings);
             request.AddQueryParam("value", id);
 
-            if (!Json.TryDeserialize<SabnzbdRetryResponse>(ProcessRequest(request, settings), out var response))
+            if (!Json.TryDeserialize<SabnzbdRetryResponse>(await ProcessRequest(request, settings, cancellationToken), out var response))
             {
                 response = new SabnzbdRetryResponse();
                 response.Status = true;
@@ -180,19 +186,19 @@ namespace NzbDrone.Core.Download.Clients.Sabnzbd
             return requestBuilder;
         }
 
-        private string ProcessRequest(HttpRequestBuilder requestBuilder, SabnzbdSettings settings)
+        private async Task<string> ProcessRequest(HttpRequestBuilder requestBuilder, SabnzbdSettings settings, CancellationToken cancellationToken = default)
         {
-            var response = ExecuteRequest(requestBuilder, settings);
+            var response = await ExecuteRequest(requestBuilder, settings, cancellationToken);
 
             CheckForError(response);
 
             return response.Content;
         }
 
-        private T ProcessRequest<T>(HttpRequestBuilder requestBuilder, SabnzbdSettings settings)
+        private async Task<T> ProcessRequest<T>(HttpRequestBuilder requestBuilder, SabnzbdSettings settings, CancellationToken cancellationToken = default)
             where T : SabnzbdJsonError, new()
         {
-            var response = ExecuteRequest(requestBuilder, settings);
+            var response = await ExecuteRequest(requestBuilder, settings, cancellationToken);
 
             T result;
 
@@ -214,7 +220,7 @@ namespace NzbDrone.Core.Download.Clients.Sabnzbd
             return result;
         }
 
-        private HttpResponse ExecuteRequest(HttpRequestBuilder requestBuilder, SabnzbdSettings settings)
+        private async Task<HttpResponse> ExecuteRequest(HttpRequestBuilder requestBuilder, SabnzbdSettings settings, CancellationToken cancellationToken = default)
         {
             var httpRequest = requestBuilder.Build();
 
@@ -224,7 +230,7 @@ namespace NzbDrone.Core.Download.Clients.Sabnzbd
 
             try
             {
-                response = _httpClient.Execute(httpRequest);
+                response = await _httpClient.ExecuteAsync(httpRequest, cancellationToken);
             }
             catch (HttpException ex)
             {

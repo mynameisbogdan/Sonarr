@@ -141,7 +141,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.UTorrentTests
 
             Mocker.GetMock<IUTorrentProxy>()
                 .Setup(s => s.GetTorrents(It.IsAny<string>(), It.IsAny<UTorrentSettings>()))
-                .Returns(new UTorrentResponse { Torrents = torrents, CacheNumber = cacheNumber });
+                .ReturnsAsync(new UTorrentResponse { Torrents = torrents, CacheNumber = cacheNumber });
         }
 
         protected virtual void GivenDifferentialTorrents(string oldCacheNumber, List<UTorrentTorrent> changed, List<string> removed, string cacheNumber)
@@ -158,7 +158,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.UTorrentTests
 
             Mocker.GetMock<IUTorrentProxy>()
                 .Setup(s => s.GetTorrents(oldCacheNumber, It.IsAny<UTorrentSettings>()))
-                .Returns(new UTorrentResponse { TorrentsChanged = changed, TorrentsRemoved = removed, CacheNumber = cacheNumber });
+                .ReturnsAsync(new UTorrentResponse { TorrentsChanged = changed, TorrentsRemoved = removed, CacheNumber = cacheNumber });
         }
 
         protected void PrepareClientToReturnQueuedItem()
@@ -194,34 +194,34 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.UTorrentTests
         }
 
         [Test]
-        public void queued_item_should_have_required_properties()
+        public async Task queued_item_should_have_required_properties()
         {
             PrepareClientToReturnQueuedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyQueued(item);
         }
 
         [Test]
-        public void downloading_item_should_have_required_properties()
+        public async Task downloading_item_should_have_required_properties()
         {
             PrepareClientToReturnDownloadingItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyDownloading(item);
         }
 
         [Test]
-        public void failed_item_should_have_required_properties()
+        public async Task failed_item_should_have_required_properties()
         {
             PrepareClientToReturnFailedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyWarning(item);
         }
 
         [Test]
-        public void completed_download_should_have_required_properties()
+        public async Task completed_download_should_have_required_properties()
         {
             PrepareClientToReturnCompletedItem();
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
             VerifyCompleted(item);
 
             item.CanBeRemoved.Should().BeTrue();
@@ -241,12 +241,12 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.UTorrentTests
         }
 
         [Test]
-        public void GetItems_should_ignore_downloads_from_other_categories()
+        public async Task GetItems_should_ignore_downloads_from_other_categories()
         {
             _completed.Label = "myowncat";
             PrepareClientToReturnCompletedItem();
 
-            var items = Subject.GetItems();
+            var items = await Subject.GetItems().ToListAsync();
 
             items.Should().BeEmpty();
         }
@@ -270,13 +270,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.UTorrentTests
         [TestCase(UTorrentTorrentStatus.Loaded | UTorrentTorrentStatus.Queued, DownloadItemStatus.Queued)]
         [TestCase(UTorrentTorrentStatus.Loaded | UTorrentTorrentStatus.Started, DownloadItemStatus.Downloading)]
         [TestCase(UTorrentTorrentStatus.Loaded | UTorrentTorrentStatus.Queued | UTorrentTorrentStatus.Started, DownloadItemStatus.Downloading)]
-        public void GetItems_should_return_queued_item_as_downloadItemStatus(UTorrentTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus)
+        public async Task GetItems_should_return_queued_item_as_downloadItemStatus(UTorrentTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus)
         {
             _queued.Status = apiStatus;
 
             PrepareClientToReturnQueuedItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(expectedItemStatus);
         }
@@ -285,13 +285,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.UTorrentTests
         [TestCase(UTorrentTorrentStatus.Loaded | UTorrentTorrentStatus.Checked | UTorrentTorrentStatus.Queued, DownloadItemStatus.Queued)]
         [TestCase(UTorrentTorrentStatus.Loaded | UTorrentTorrentStatus.Started, DownloadItemStatus.Downloading)]
         [TestCase(UTorrentTorrentStatus.Loaded | UTorrentTorrentStatus.Queued | UTorrentTorrentStatus.Started, DownloadItemStatus.Downloading)]
-        public void GetItems_should_return_downloading_item_as_downloadItemStatus(UTorrentTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus)
+        public async Task GetItems_should_return_downloading_item_as_downloadItemStatus(UTorrentTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus)
         {
             _downloading.Status = apiStatus;
 
             PrepareClientToReturnDownloadingItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(expectedItemStatus);
         }
@@ -301,13 +301,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.UTorrentTests
         [TestCase(UTorrentTorrentStatus.Loaded | UTorrentTorrentStatus.Checked | UTorrentTorrentStatus.Queued, DownloadItemStatus.Completed, false)]
         [TestCase(UTorrentTorrentStatus.Loaded | UTorrentTorrentStatus.Checked | UTorrentTorrentStatus.Started, DownloadItemStatus.Completed, false)]
         [TestCase(UTorrentTorrentStatus.Loaded | UTorrentTorrentStatus.Checked | UTorrentTorrentStatus.Queued | UTorrentTorrentStatus.Paused, DownloadItemStatus.Completed, false)]
-        public void GetItems_should_return_completed_item_as_downloadItemStatus(UTorrentTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus, bool expectedValue)
+        public async Task GetItems_should_return_completed_item_as_downloadItemStatus(UTorrentTorrentStatus apiStatus, DownloadItemStatus expectedItemStatus, bool expectedValue)
         {
             _completed.Status = apiStatus;
 
             PrepareClientToReturnCompletedItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.Status.Should().Be(expectedItemStatus);
             item.CanBeRemoved.Should().Be(expectedValue);
@@ -315,7 +315,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.UTorrentTests
         }
 
         [Test]
-        public void should_return_status_with_outputdirs()
+        public async Task should_return_status_with_outputdirs()
         {
             var configItems = new Dictionary<string, string>();
 
@@ -327,9 +327,9 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.UTorrentTests
 
             Mocker.GetMock<IUTorrentProxy>()
                 .Setup(v => v.GetConfig(It.IsAny<UTorrentSettings>()))
-                .Returns(configItems);
+                .ReturnsAsync(configItems);
 
-            var result = Subject.GetStatus();
+            var result = await Subject.GetStatus();
 
             result.IsLocalhost.Should().BeTrue();
             result.OutputRootFolders.Should().NotBeNull();
@@ -337,7 +337,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.UTorrentTests
         }
 
         [Test]
-        public void should_combine_drive_letter()
+        public async Task should_combine_drive_letter()
         {
             WindowsOnly();
 
@@ -345,7 +345,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.UTorrentTests
 
             PrepareClientToReturnCompletedItem();
 
-            var item = Subject.GetItems().Single();
+            var item = await Subject.GetItems().SingleAsync();
 
             item.OutputPath.Should().Be(@"D:\" + _title);
         }
@@ -377,13 +377,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.UTorrentTests
         }
 
         [Test]
-        public void GetItems_should_query_with_cache_id_if_available()
+        public async Task GetItems_should_query_with_cache_id_if_available()
         {
             _downloading.Status = UTorrentTorrentStatus.Started;
 
             GivenTorrents(new List<UTorrentTorrent> { _downloading }, "abc");
 
-            var item1 = Subject.GetItems().Single();
+            var item1 = await Subject.GetItems().SingleAsync();
 
             Mocker.GetMock<IUTorrentProxy>().Verify(v => v.GetTorrents(null, It.IsAny<UTorrentSettings>()), Times.Once());
 
@@ -391,11 +391,11 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.UTorrentTests
             GivenDifferentialTorrents("abc", new List<UTorrentTorrent> { _queued }, new List<string>(), "abc2");
             GivenDifferentialTorrents("abc2", new List<UTorrentTorrent>(), new List<string>(), "abc2");
 
-            var item2 = Subject.GetItems().Single();
+            var item2 = await Subject.GetItems().SingleAsync();
 
             Mocker.GetMock<IUTorrentProxy>().Verify(v => v.GetTorrents("abc", It.IsAny<UTorrentSettings>()), Times.Once());
 
-            var item3 = Subject.GetItems().Single();
+            var item3 = await Subject.GetItems().SingleAsync();
 
             Mocker.GetMock<IUTorrentProxy>().Verify(v => v.GetTorrents("abc2", It.IsAny<UTorrentSettings>()), Times.Once());
         }

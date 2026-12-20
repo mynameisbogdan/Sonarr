@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -36,12 +39,12 @@ namespace NzbDrone.Core.Download.Clients.Nzbget
             _proxy = proxy;
         }
 
-        protected override string AddFromNzbFile(RemoteEpisode remoteEpisode, string filename, byte[] fileContent)
+        protected override async Task<string> AddFromNzbFile(RemoteEpisode remoteEpisode, string filename, byte[] fileContent, CancellationToken cancellationToken = default)
         {
             var category = Settings.TvCategory;
             var priority = remoteEpisode.IsRecentEpisode() ? Settings.RecentTvPriority : Settings.OlderTvPriority;
             var addpaused = Settings.AddPaused;
-            var response = _proxy.DownloadNzb(fileContent, filename, category, priority, addpaused, Settings);
+            var response = await _proxy.DownloadNzb(fileContent, filename, category, priority, addpaused, Settings, cancellationToken);
 
             if (response == null)
             {
@@ -51,10 +54,10 @@ namespace NzbDrone.Core.Download.Clients.Nzbget
             return response;
         }
 
-        private IEnumerable<DownloadClientItem> GetQueue()
+        private async IAsyncEnumerable<DownloadClientItem> GetQueue([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var globalStatus = _proxy.GetGlobalStatus(Settings);
-            var queue = _proxy.GetQueue(Settings);
+            var globalStatus = await _proxy.GetGlobalStatus(Settings, cancellationToken);
+            var queue = await _proxy.GetQueue(Settings, cancellationToken);
 
             var queueItems = new List<DownloadClientItem>();
 
@@ -102,17 +105,13 @@ namespace NzbDrone.Core.Download.Clients.Nzbget
                     }
                 }
 
-                queueItems.Add(queueItem);
+                yield return queueItem;
             }
-
-            return queueItems;
         }
 
-        private IEnumerable<DownloadClientItem> GetHistory()
+        private async IAsyncEnumerable<DownloadClientItem> GetHistory([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var history = _proxy.GetHistory(Settings).Take(_configService.DownloadClientHistoryLimit).ToList();
-
-            var historyItems = new List<DownloadClientItem>();
+            var history = (await _proxy.GetHistory(Settings, cancellationToken)).Take(_configService.DownloadClientHistoryLimit).ToList();
 
             foreach (var item in history)
             {
@@ -144,7 +143,7 @@ namespace NzbDrone.Core.Download.Clients.Nzbget
                     {
                         historyItem.Status = DownloadItemStatus.Failed;
 
-                        historyItems.Add(historyItem);
+                        yield return historyItem;
                     }
 
                     continue;
@@ -186,32 +185,35 @@ namespace NzbDrone.Core.Download.Clients.Nzbget
                     }
                 }
 
-                historyItems.Add(historyItem);
+                yield return historyItem;
             }
-
-            return historyItems;
         }
 
         public override string Name => "NZBGet";
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override async IAsyncEnumerable<DownloadClientItem> GetItems([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            return GetQueue().Concat(GetHistory()).Where(downloadClientItem => downloadClientItem.Category == Settings.TvCategory);
+            await foreach (var item in GetQueue(cancellationToken).Concat(GetHistory(cancellationToken))
+                               .Where(downloadClientItem => downloadClientItem.Category == Settings.TvCategory)
+                               .WithCancellation(cancellationToken))
+            {
+                yield return item;
+            }
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
             if (deleteData)
             {
                 DeleteItemData(item);
             }
 
-            _proxy.RemoveItem(item.DownloadId, Settings);
+            await _proxy.RemoveItem(item.DownloadId, Settings, cancellationToken);
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override async Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
-            var config = _proxy.GetConfig(Settings);
+            var config = await _proxy.GetConfig(Settings, cancellationToken);
 
             var category = GetCategories(config).FirstOrDefault(v => v.Name == Settings.TvCategory);
 
@@ -263,18 +265,18 @@ namespace NzbDrone.Core.Download.Clients.Nzbget
             }
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
-            failures.AddIfNotNull(TestConnection());
-            failures.AddIfNotNull(TestCategory());
-            failures.AddIfNotNull(TestSettings());
+            failures.AddIfNotNull(await TestConnection(cancellationToken));
+            failures.AddIfNotNull(await TestCategory(cancellationToken));
+            failures.AddIfNotNull(await TestSettings(cancellationToken));
         }
 
-        private ValidationFailure TestConnection()
+        private async Task<ValidationFailure> TestConnection(CancellationToken cancellationToken = default)
         {
             try
             {
-                var version = _proxy.GetVersion(Settings).Split('-')[0];
+                var version = (await _proxy.GetVersion(Settings, cancellationToken)).Split('-')[0];
 
                 if (Version.Parse(version) < Version.Parse("12.0"))
                 {
@@ -284,7 +286,7 @@ namespace NzbDrone.Core.Download.Clients.Nzbget
                                 { { "clientName", Name }, { "requiredVersion", "12.0" }, { "reportedVersion", version } }));
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 if (ex.Message.ContainsIgnoreCase("Authentication failed"))
                 {
@@ -300,9 +302,9 @@ namespace NzbDrone.Core.Download.Clients.Nzbget
             return null;
         }
 
-        private ValidationFailure TestCategory()
+        private async Task<ValidationFailure> TestCategory(CancellationToken cancellationToken = default)
         {
-            var config = _proxy.GetConfig(Settings);
+            var config = await _proxy.GetConfig(Settings, cancellationToken);
             var categories = GetCategories(config);
 
             if (!Settings.TvCategory.IsNullOrWhiteSpace() && !categories.Any(v => v.Name == Settings.TvCategory))
@@ -317,9 +319,9 @@ namespace NzbDrone.Core.Download.Clients.Nzbget
             return null;
         }
 
-        private ValidationFailure TestSettings()
+        private async Task<ValidationFailure> TestSettings(CancellationToken cancellationToken = default)
         {
-            var config = _proxy.GetConfig(Settings);
+            var config = await _proxy.GetConfig(Settings, cancellationToken);
 
             var keepHistory = config.GetValueOrDefault("KeepHistory", "7");
             if (!int.TryParse(keepHistory, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value == 0)

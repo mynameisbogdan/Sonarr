@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -38,13 +41,12 @@ namespace NzbDrone.Core.Download.Clients.RQBit
             _downloadSeedConfigProvider = downloadSeedConfigProvider;
         }
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override async IAsyncEnumerable<DownloadClientItem> GetItems([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var torrents = _proxy.GetTorrents(Settings);
+            var torrents = await _proxy.GetTorrents(Settings, cancellationToken);
 
             _logger.Debug("Retrieved metadata of {0} torrents in client", torrents.Count);
 
-            var items = new List<DownloadClientItem>();
             foreach (var torrent in torrents)
             {
                 // Ignore torrents with an empty path
@@ -121,48 +123,46 @@ namespace NzbDrone.Core.Download.Clients.RQBit
                     item.CanMoveFiles = item.CanBeRemoved = canRemove;
                 }
 
-                items.Add(item);
+                yield return item;
             }
-
-            return items;
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
-            _proxy.RemoveTorrent(item.DownloadId, deleteData, Settings);
+            await _proxy.RemoveTorrent(item.DownloadId, deleteData, Settings, cancellationToken);
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
-            return new DownloadClientInfo
+            return Task.FromResult(new DownloadClientInfo
             {
                 IsLocalhost = Settings.Host.IsLocalhostAddress(),
-            };
+            });
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
-            failures.AddIfNotNull(TestConnection());
+            failures.AddIfNotNull(await TestConnection(cancellationToken));
 
             if (failures.HasErrors())
             {
                 return;
             }
 
-            failures.AddIfNotNull(TestVersion());
+            failures.AddIfNotNull(await TestVersion(cancellationToken));
         }
 
-        private ValidationFailure TestConnection()
+        private async Task<ValidationFailure> TestConnection(CancellationToken cancellationToken = default)
         {
-            var version = _proxy.GetVersion(Settings);
+            var version = await _proxy.GetVersion(Settings, cancellationToken);
             return null;
         }
 
-        private ValidationFailure TestVersion()
+        private async Task<ValidationFailure> TestVersion(CancellationToken cancellationToken = default)
         {
             try
             {
-                var versionString = _proxy.GetVersion(Settings);
+                var versionString = await _proxy.GetVersion(Settings, cancellationToken);
 
                 if (string.IsNullOrWhiteSpace(versionString))
                 {
@@ -191,21 +191,21 @@ namespace NzbDrone.Core.Download.Clients.RQBit
 
                 return null;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, "Failed to determine RQBit version");
                 return new ValidationFailure("", "Unable to determine RQBit version. Please check that RQBit is running and accessible.");
             }
         }
 
-        protected override string AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink)
+        protected override async Task<string> AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink, CancellationToken cancellationToken = default)
         {
-            return _proxy.AddTorrentFromUrl(magnetLink, Settings);
+            return await _proxy.AddTorrentFromUrl(magnetLink, Settings, cancellationToken);
         }
 
-        protected override string AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent)
+        protected override async Task<string> AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent, CancellationToken cancellationToken = default)
         {
-            return _proxy.AddTorrentFromFile(filename, fileContent, Settings);
+            return await _proxy.AddTorrentFromFile(filename, fileContent, Settings, cancellationToken);
         }
     }
 }

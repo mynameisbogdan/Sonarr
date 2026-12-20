@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentValidation.Results;
@@ -63,10 +64,14 @@ namespace NzbDrone.Core.Download.Clients.Pneumatic
 
         public bool IsConfigured => !string.IsNullOrWhiteSpace(Settings.NzbFolder);
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override IAsyncEnumerable<DownloadClientItem> GetItems(CancellationToken cancellationToken = default)
         {
+            var items = new List<DownloadClientItem>();
+
             foreach (var file in _diskProvider.GetFiles(Settings.StrmFolder, false))
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 if (Path.GetExtension(file) != ".strm")
                 {
                     continue;
@@ -97,29 +102,31 @@ namespace NzbDrone.Core.Download.Clients.Pneumatic
                     historyItem.Status = DownloadItemStatus.Completed;
                 }
 
-                yield return historyItem;
+                items.Add(historyItem);
             }
+
+            return items.ToAsyncEnumerable();
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
             throw new NotSupportedException();
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
-            var status = new DownloadClientInfo
+            return Task.FromResult(new DownloadClientInfo
             {
                 IsLocalhost = true
-            };
-
-            return status;
+            });
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
             failures.AddIfNotNull(TestFolder(Settings.NzbFolder, "NzbFolder"));
             failures.AddIfNotNull(TestFolder(Settings.StrmFolder, "StrmFolder"));
+
+            return Task.CompletedTask;
         }
 
         private string WriteStrmFile(string title, string nzbFile)

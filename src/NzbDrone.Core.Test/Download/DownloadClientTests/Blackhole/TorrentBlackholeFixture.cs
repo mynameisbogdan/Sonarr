@@ -108,13 +108,13 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.Blackhole
         }
 
         [Test]
-        public void completed_download_should_have_required_properties()
+        public async Task completed_download_should_have_required_properties()
         {
             Subject.ScanGracePeriod = TimeSpan.Zero;
 
             GivenCompletedItem();
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             VerifyCompleted(result);
 
@@ -123,21 +123,21 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.Blackhole
         }
 
         [Test]
-        public void partial_download_should_have_required_properties()
+        public async Task partial_download_should_have_required_properties()
         {
             GivenCompletedItem();
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             VerifyPostprocessing(result);
         }
 
         [Test]
-        public void should_return_category()
+        public async Task should_return_category()
         {
             GivenCompletedItem();
 
-            var result = Subject.GetItems().Single();
+            var result = await Subject.GetItems().SingleAsync();
 
             // We must have a category or CDH won't pick it up.
             result.Category.Should().NotBeNullOrWhiteSpace();
@@ -247,7 +247,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.Blackhole
         }
 
         [Test]
-        public void RemoveItem_should_delete_file()
+        public async Task RemoveItem_should_delete_file()
         {
             GivenCompletedItem();
 
@@ -255,14 +255,14 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.Blackhole
                 .Setup(c => c.FileExists(It.IsAny<string>()))
                 .Returns(true);
 
-            Subject.RemoveItem(_downloadClientItem, true);
+            await Subject.RemoveItem(_downloadClientItem, true);
 
             Mocker.GetMock<IDiskProvider>()
                 .Verify(c => c.DeleteFile(It.IsAny<string>()), Times.Once());
         }
 
         [Test]
-        public void RemoveItem_should_delete_directory()
+        public async Task RemoveItem_should_delete_directory()
         {
             GivenCompletedItem();
 
@@ -270,16 +270,16 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.Blackhole
                 .Setup(c => c.FolderExists(It.IsAny<string>()))
                 .Returns(true);
 
-            Subject.RemoveItem(_downloadClientItem, true);
+            await Subject.RemoveItem(_downloadClientItem, true);
 
             Mocker.GetMock<IDiskProvider>()
                 .Verify(c => c.DeleteFolder(It.IsAny<string>(), true), Times.Once());
         }
 
         [Test]
-        public void RemoveItem_should_ignore_if_unknown_item()
+        public async Task RemoveItem_should_ignore_if_unknown_item()
         {
-            Subject.RemoveItem(_downloadClientItem, true);
+            await Subject.RemoveItem(_downloadClientItem, true);
 
             Mocker.GetMock<IDiskProvider>()
                 .Verify(c => c.DeleteFile(It.IsAny<string>()), Times.Never());
@@ -293,7 +293,7 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.Blackhole
         {
             GivenCompletedItem();
 
-            Assert.Throws<NotSupportedException>(() => Subject.RemoveItem(_downloadClientItem, false));
+            Assert.ThrowsAsync<NotSupportedException>(() => Subject.RemoveItem(_downloadClientItem, false));
 
             Mocker.GetMock<IDiskProvider>()
                 .Verify(c => c.DeleteFile(It.IsAny<string>()), Times.Never());
@@ -303,9 +303,9 @@ namespace NzbDrone.Core.Test.Download.DownloadClientTests.Blackhole
         }
 
         [Test]
-        public void should_return_status_with_outputdirs()
+        public async Task should_return_status_with_outputdirs()
         {
-            var result = Subject.GetStatus();
+            var result = await Subject.GetStatus();
 
             result.IsLocalhost.Should().BeTrue();
             result.OutputRootFolders.Should().NotBeNull();

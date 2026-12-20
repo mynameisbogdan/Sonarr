@@ -89,14 +89,14 @@ namespace NzbDrone.Core.Download
             try
             {
                 _logger.Debug("[{0}] Removing download from {1} history", trackedDownload.DownloadItem.Title, trackedDownload.DownloadItem.DownloadClientInfo.Name);
-                downloadClient.RemoveItem(trackedDownload.DownloadItem, true);
+                downloadClient.RemoveItem(trackedDownload.DownloadItem, true).GetAwaiter().GetResult();
                 _trackedDownloadService.StopTracking(trackedDownload.DownloadItem.DownloadId);
             }
             catch (NotSupportedException)
             {
                 _logger.Warn("Removing item not supported by your download client ({0}).", downloadClient.Definition.Name);
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not OperationCanceledException)
             {
                 _logger.Error(e, "Couldn't remove item {0} from client {1}", trackedDownload.DownloadItem.Title, downloadClient.Name);
             }
@@ -107,13 +107,13 @@ namespace NzbDrone.Core.Download
             try
             {
                 _logger.Debug("[{0}] Marking download as imported from {1}", trackedDownload.DownloadItem.Title, trackedDownload.DownloadItem.DownloadClientInfo.Name);
-                downloadClient.MarkItemAsImported(trackedDownload.DownloadItem);
+                downloadClient.MarkItemAsImported(trackedDownload.DownloadItem).GetAwaiter().GetResult();
             }
             catch (NotSupportedException e)
             {
                 _logger.Debug(e.Message);
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not OperationCanceledException)
             {
                 _logger.Error(e, "Couldn't mark item {0} as imported from client {1}", trackedDownload.DownloadItem.Title, downloadClient.Name);
             }

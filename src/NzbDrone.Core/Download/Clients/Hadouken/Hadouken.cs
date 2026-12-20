@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -36,11 +39,9 @@ namespace NzbDrone.Core.Download.Clients.Hadouken
 
         public override string Name => "Hadouken";
 
-        public override IEnumerable<DownloadClientItem> GetItems()
+        public override async IAsyncEnumerable<DownloadClientItem> GetItems([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            var torrents = _proxy.GetTorrents(Settings);
-
-            var items = new List<DownloadClientItem>();
+            var torrents = await _proxy.GetTorrents(Settings, cancellationToken);
 
             foreach (var torrent in torrents)
             {
@@ -97,27 +98,25 @@ namespace NzbDrone.Core.Download.Clients.Hadouken
                     torrent.IsFinished &&
                     torrent.State == HadoukenTorrentState.Paused;
 
-                items.Add(item);
+                yield return item;
             }
-
-            return items;
         }
 
-        public override void RemoveItem(DownloadClientItem item, bool deleteData)
+        public override async Task RemoveItem(DownloadClientItem item, bool deleteData, CancellationToken cancellationToken = default)
         {
             if (deleteData)
             {
-                _proxy.RemoveTorrentAndData(Settings, item.DownloadId);
+                await _proxy.RemoveTorrentAndData(Settings, item.DownloadId, cancellationToken);
             }
             else
             {
-                _proxy.RemoveTorrent(Settings, item.DownloadId);
+                await _proxy.RemoveTorrent(Settings, item.DownloadId, cancellationToken);
             }
         }
 
-        public override DownloadClientInfo GetStatus()
+        public override async Task<DownloadClientInfo> GetStatus(CancellationToken cancellationToken = default)
         {
-            var config = _proxy.GetConfig(Settings);
+            var config = await _proxy.GetConfig(Settings, cancellationToken);
             var destDir = new OsPath(config.GetValueOrDefault("bittorrent.defaultSavePath") as string);
 
             var status = new DownloadClientInfo
@@ -133,34 +132,34 @@ namespace NzbDrone.Core.Download.Clients.Hadouken
             return status;
         }
 
-        protected override void Test(List<ValidationFailure> failures)
+        protected override async Task Test(List<ValidationFailure> failures, CancellationToken cancellationToken = default)
         {
-            failures.AddIfNotNull(TestConnection());
+            failures.AddIfNotNull(await TestConnection(cancellationToken));
             if (failures.HasErrors())
             {
                 return;
             }
 
-            failures.AddIfNotNull(TestGetTorrents());
+            failures.AddIfNotNull(await TestGetTorrents(cancellationToken));
         }
 
-        protected override string AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink)
+        protected override async Task<string> AddFromMagnetLink(RemoteEpisode remoteEpisode, string hash, string magnetLink, CancellationToken cancellationToken = default)
         {
-            _proxy.AddTorrentUri(Settings, magnetLink);
+            await _proxy.AddTorrentUri(Settings, magnetLink, cancellationToken);
 
             return hash.ToUpper();
         }
 
-        protected override string AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent)
+        protected override async Task<string> AddFromTorrentFile(RemoteEpisode remoteEpisode, string hash, string filename, byte[] fileContent, CancellationToken cancellationToken = default)
         {
-            return _proxy.AddTorrentFile(Settings, fileContent).ToUpper();
+            return (await _proxy.AddTorrentFile(Settings, fileContent, cancellationToken)).ToUpper();
         }
 
-        private ValidationFailure TestConnection()
+        private async Task<ValidationFailure> TestConnection(CancellationToken cancellationToken = default)
         {
             try
             {
-                var sysInfo = _proxy.GetSystemInfo(Settings);
+                var sysInfo = await _proxy.GetSystemInfo(Settings, cancellationToken);
                 var version = new Version(sysInfo.Versions["hadouken"]);
 
                 if (version < new Version("5.1"))
@@ -177,7 +176,7 @@ namespace NzbDrone.Core.Download.Clients.Hadouken
 
                 return new NzbDroneValidationFailure("Password", _localizationService.GetLocalizedString("DownloadClientValidationAuthenticationFailure"));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return new NzbDroneValidationFailure("Host", _localizationService.GetLocalizedString("DownloadClientValidationUnableToConnect"))
                        {
@@ -188,13 +187,13 @@ namespace NzbDrone.Core.Download.Clients.Hadouken
             return null;
         }
 
-        private ValidationFailure TestGetTorrents()
+        private async Task<ValidationFailure> TestGetTorrents(CancellationToken cancellationToken = default)
         {
             try
             {
-                _proxy.GetTorrents(Settings);
+                await _proxy.GetTorrents(Settings, cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Error(ex, ex.Message);
                 return new NzbDroneValidationFailure(string.Empty, _localizationService.GetLocalizedString("DownloadClientValidationTestTorrents", new Dictionary<string, object> { { "exceptionMessage", ex.Message } }));

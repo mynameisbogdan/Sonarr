@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json;
 using NLog;
 using NzbDrone.Common.Cache;
@@ -13,13 +15,13 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
 {
     public interface INzbVortexProxy
     {
-        string DownloadNzb(byte[] nzbData, string filename, int priority, NzbVortexSettings settings);
-        void Remove(int id, bool deleteData, NzbVortexSettings settings);
-        NzbVortexVersionResponse GetVersion(NzbVortexSettings settings);
-        NzbVortexApiVersionResponse GetApiVersion(NzbVortexSettings settings);
-        List<NzbVortexGroup> GetGroups(NzbVortexSettings settings);
-        List<NzbVortexQueueItem> GetQueue(int doneLimit, NzbVortexSettings settings);
-        List<NzbVortexFile> GetFiles(int id, NzbVortexSettings settings);
+        Task<string> DownloadNzb(byte[] nzbData, string filename, int priority, NzbVortexSettings settings, CancellationToken cancellationToken = default);
+        Task Remove(int id, bool deleteData, NzbVortexSettings settings, CancellationToken cancellationToken = default);
+        Task<NzbVortexVersionResponse> GetVersion(NzbVortexSettings settings, CancellationToken cancellationToken = default);
+        Task<NzbVortexApiVersionResponse> GetApiVersion(NzbVortexSettings settings, CancellationToken cancellationToken = default);
+        Task<List<NzbVortexGroup>> GetGroups(NzbVortexSettings settings, CancellationToken cancellationToken = default);
+        Task<List<NzbVortexQueueItem>> GetQueue(int doneLimit, NzbVortexSettings settings, CancellationToken cancellationToken = default);
+        Task<List<NzbVortexFile>> GetFiles(int id, NzbVortexSettings settings, CancellationToken cancellationToken = default);
     }
 
     public class NzbVortexProxy : INzbVortexProxy
@@ -37,7 +39,7 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
             _authSessionIdCache = cacheManager.GetCache<string>(GetType(), "authCache");
         }
 
-        public string DownloadNzb(byte[] nzbData, string filename, int priority, NzbVortexSettings settings)
+        public async Task<string> DownloadNzb(byte[] nzbData, string filename, int priority, NzbVortexSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings).Resource("nzb/add")
                                                        .Post()
@@ -50,45 +52,45 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
 
             requestBuilder.AddFormUpload("name", filename, nzbData, "application/x-nzb");
 
-            var response = ProcessRequest<NzbVortexAddResponse>(requestBuilder, true, settings);
+            var response = await ProcessRequest<NzbVortexAddResponse>(requestBuilder, true, settings, cancellationToken);
 
             return response.Id;
         }
 
-        public void Remove(int id, bool deleteData, NzbVortexSettings settings)
+        public async Task Remove(int id, bool deleteData, NzbVortexSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings).Resource(string.Format("nzb/{0}/{1}", id, deleteData ? "cancelDelete" : "cancel"));
 
-            ProcessRequest<NzbVortexResponseBase>(requestBuilder, true, settings);
+            await ProcessRequest<NzbVortexResponseBase>(requestBuilder, true, settings, cancellationToken);
         }
 
-        public NzbVortexVersionResponse GetVersion(NzbVortexSettings settings)
+        public async Task<NzbVortexVersionResponse> GetVersion(NzbVortexSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings).Resource("app/appversion");
 
-            var response = ProcessRequest<NzbVortexVersionResponse>(requestBuilder, false, settings);
+            var response = await ProcessRequest<NzbVortexVersionResponse>(requestBuilder, false, settings, cancellationToken);
 
             return response;
         }
 
-        public NzbVortexApiVersionResponse GetApiVersion(NzbVortexSettings settings)
+        public async Task<NzbVortexApiVersionResponse> GetApiVersion(NzbVortexSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings).Resource("app/apilevel");
 
-            var response = ProcessRequest<NzbVortexApiVersionResponse>(requestBuilder, false, settings);
+            var response = await ProcessRequest<NzbVortexApiVersionResponse>(requestBuilder, false, settings, cancellationToken);
 
             return response;
         }
 
-        public List<NzbVortexGroup> GetGroups(NzbVortexSettings settings)
+        public async Task<List<NzbVortexGroup>> GetGroups(NzbVortexSettings settings, CancellationToken cancellationToken = default)
         {
             var request = BuildRequest(settings).Resource("group");
-            var response = ProcessRequest<NzbVortexGroupResponse>(request, true, settings);
+            var response = await ProcessRequest<NzbVortexGroupResponse>(request, true, settings, cancellationToken);
 
             return response.Groups;
         }
 
-        public List<NzbVortexQueueItem> GetQueue(int doneLimit, NzbVortexSettings settings)
+        public async Task<List<NzbVortexQueueItem>> GetQueue(int doneLimit, NzbVortexSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings).Resource("nzb");
 
@@ -99,16 +101,16 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
 
             requestBuilder.AddQueryParam("limitDone", doneLimit.ToString());
 
-            var response = ProcessRequest<NzbVortexQueueResponse>(requestBuilder, true, settings);
+            var response = await ProcessRequest<NzbVortexQueueResponse>(requestBuilder, true, settings, cancellationToken);
 
             return response.Items;
         }
 
-        public List<NzbVortexFile> GetFiles(int id, NzbVortexSettings settings)
+        public async Task<List<NzbVortexFile>> GetFiles(int id, NzbVortexSettings settings, CancellationToken cancellationToken = default)
         {
             var requestBuilder = BuildRequest(settings).Resource(string.Format("file/{0}", id));
 
-            var response = ProcessRequest<NzbVortexFilesResponse>(requestBuilder, true, settings);
+            var response = await ProcessRequest<NzbVortexFilesResponse>(requestBuilder, true, settings, cancellationToken);
 
             return response.Files;
         }
@@ -123,27 +125,27 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
             return requestBuilder;
         }
 
-        private T ProcessRequest<T>(HttpRequestBuilder requestBuilder, bool requiresAuthentication, NzbVortexSettings settings)
+        private async Task<T> ProcessRequest<T>(HttpRequestBuilder requestBuilder, bool requiresAuthentication, NzbVortexSettings settings, CancellationToken cancellationToken = default)
             where T : NzbVortexResponseBase, new()
         {
             if (requiresAuthentication)
             {
-                AuthenticateClient(requestBuilder, settings);
+                await AuthenticateClient(requestBuilder, settings, cancellationToken: cancellationToken);
             }
 
             HttpResponse response = null;
             try
             {
-                response = _httpClient.Execute(requestBuilder.Build());
+                response = await _httpClient.ExecuteAsync(requestBuilder.Build(), cancellationToken);
 
                 var result = Json.Deserialize<T>(response.Content);
 
                 if (result.Result == NzbVortexResultType.NotLoggedIn)
                 {
                     _logger.Debug("Not logged in response received, reauthenticating and retrying");
-                    AuthenticateClient(requestBuilder, settings, true);
+                    await AuthenticateClient(requestBuilder, settings, true, cancellationToken);
 
-                    response = _httpClient.Execute(requestBuilder.Build());
+                    response = await _httpClient.ExecuteAsync(requestBuilder.Build(), cancellationToken);
 
                     result = Json.Deserialize<T>(response.Content);
 
@@ -174,7 +176,7 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
             }
         }
 
-        private void AuthenticateClient(HttpRequestBuilder requestBuilder, NzbVortexSettings settings, bool reauthenticate = false)
+        private async Task AuthenticateClient(HttpRequestBuilder requestBuilder, NzbVortexSettings settings, bool reauthenticate = false, CancellationToken cancellationToken = default)
         {
             var authKey = string.Format("{0}:{1}", requestBuilder.BaseUrl, settings.ApiKey);
 
@@ -185,7 +187,7 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
                 _authSessionIdCache.Remove(authKey);
 
                 var nonceRequest = BuildRequest(settings).Resource("auth/nonce").Build();
-                var nonceResponse = _httpClient.Execute(nonceRequest);
+                var nonceResponse = await _httpClient.ExecuteAsync(nonceRequest, cancellationToken);
 
                 var nonce = Json.Deserialize<NzbVortexAuthNonceResponse>(nonceResponse.Content).AuthNonce;
 
@@ -199,7 +201,7 @@ namespace NzbDrone.Core.Download.Clients.NzbVortex
                                                         .AddQueryParam("cnonce", cnonce)
                                                         .AddQueryParam("hash", hash)
                                                         .Build();
-                var authResponse = _httpClient.Execute(authRequest);
+                var authResponse = await _httpClient.ExecuteAsync(authRequest, cancellationToken);
                 var authResult = Json.Deserialize<NzbVortexAuthResponse>(authResponse.Content);
 
                 if (authResult.LoginResult == NzbVortexLoginResultType.Failed)

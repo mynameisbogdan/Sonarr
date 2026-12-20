@@ -41,7 +41,7 @@ namespace NzbDrone.Core.HealthCheck.Checks
             {
                 try
                 {
-                    downloadClient.GetItems();
+                    downloadClient.GetItems().ToListAsync().GetAwaiter().GetResult();
                 }
                 catch (Exception ex)
                 {

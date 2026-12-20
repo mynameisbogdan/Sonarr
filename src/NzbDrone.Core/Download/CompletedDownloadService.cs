@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.EnvironmentInfo;
 using NzbDrone.Common.Extensions;
@@ -19,8 +21,8 @@ namespace NzbDrone.Core.Download
 {
     public interface ICompletedDownloadService
     {
-        void Check(TrackedDownload trackedDownload);
-        void Import(TrackedDownload trackedDownload);
+        Task Check(TrackedDownload trackedDownload, CancellationToken cancellationToken = default);
+        Task Import(TrackedDownload trackedDownload, CancellationToken cancellationToken = default);
         bool VerifyImport(TrackedDownload trackedDownload, List<ImportResult> importResults);
     }
 
@@ -69,14 +71,14 @@ namespace NzbDrone.Core.Download
             _logger = logger;
         }
 
-        public void Check(TrackedDownload trackedDownload)
+        public async Task Check(TrackedDownload trackedDownload, CancellationToken cancellationToken = default)
         {
             if (trackedDownload.DownloadItem.Status != DownloadItemStatus.Completed)
             {
                 return;
             }
 
-            SetImportItem(trackedDownload);
+            await SetImportItem(trackedDownload, cancellationToken);
 
             // Only process tracked downloads that are still downloading or have been blocked for importing due to an issue with matching
             if (trackedDownload.State != TrackedDownloadState.Downloading && trackedDownload.State != TrackedDownloadState.ImportBlocked)
@@ -140,9 +142,9 @@ namespace NzbDrone.Core.Download
             trackedDownload.State = TrackedDownloadState.ImportPending;
         }
 
-        public void Import(TrackedDownload trackedDownload)
+        public async Task Import(TrackedDownload trackedDownload, CancellationToken cancellationToken = default)
         {
-            SetImportItem(trackedDownload);
+            await SetImportItem(trackedDownload, cancellationToken);
 
             if (!ValidatePath(trackedDownload))
             {
@@ -174,7 +176,7 @@ namespace NzbDrone.Core.Download
 
             if (importResults.Empty())
             {
-                if (ProcessRejectedDownloadClientFiles(trackedDownload))
+                if (await ProcessRejectedDownloadClientFiles(trackedDownload, cancellationToken))
                 {
                     return;
                 }
@@ -296,9 +298,9 @@ namespace NzbDrone.Core.Download
             return false;
         }
 
-        private bool ProcessRejectedDownloadClientFiles(TrackedDownload trackedDownload)
+        private async Task<bool> ProcessRejectedDownloadClientFiles(TrackedDownload trackedDownload, CancellationToken cancellationToken = default)
         {
-            var files = GetDownloadClientFiles(trackedDownload);
+            var files = await GetDownloadClientFiles(trackedDownload, cancellationToken);
 
             if (files.Empty())
             {
@@ -329,15 +331,15 @@ namespace NzbDrone.Core.Download
             return true;
         }
 
-        private List<DownloadClientFile> GetDownloadClientFiles(TrackedDownload trackedDownload)
+        private async Task<List<DownloadClientFile>> GetDownloadClientFiles(TrackedDownload trackedDownload, CancellationToken cancellationToken = default)
         {
             try
             {
                 var downloadClient = _downloadClientProvider.Get(trackedDownload.DownloadClient);
 
-                return downloadClient.GetFiles(trackedDownload.DownloadItem).ToList();
+                return await downloadClient.GetFiles(trackedDownload.DownloadItem, cancellationToken).ToListAsync(cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.Debug(ex, "Unable to get files for download '{0}' from download client", trackedDownload.DownloadItem.Title);
 
@@ -364,9 +366,9 @@ namespace NzbDrone.Core.Download
             }
         }
 
-        private void SetImportItem(TrackedDownload trackedDownload)
+        private async Task SetImportItem(TrackedDownload trackedDownload, CancellationToken cancellationToken = default)
         {
-            trackedDownload.ImportItem = _provideImportItemService.ProvideImportItem(trackedDownload.DownloadItem, trackedDownload.ImportItem);
+            trackedDownload.ImportItem = await _provideImportItemService.ProvideImportItem(trackedDownload.DownloadItem, trackedDownload.ImportItem, cancellationToken);
         }
 
         private bool ValidatePath(TrackedDownload trackedDownload)

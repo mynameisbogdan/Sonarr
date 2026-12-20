@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using FizzWare.NBuilder;
 using FluentAssertions;
 using Moq;
@@ -48,8 +50,8 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                   .Returns(Mocker.GetMock<IDownloadClient>().Object);
 
             Mocker.GetMock<IProvideImportItemService>()
-                  .Setup(c => c.ProvideImportItem(It.IsAny<DownloadClientItem>(), It.IsAny<DownloadClientItem>()))
-                  .Returns((DownloadClientItem item, DownloadClientItem previous) => item);
+                  .Setup(c => c.ProvideImportItem(It.IsAny<DownloadClientItem>(), It.IsAny<DownloadClientItem>(), It.IsAny<CancellationToken>()))
+                  .ReturnsAsync((DownloadClientItem item, DownloadClientItem _, CancellationToken _) => item);
 
             Mocker.GetMock<IHistoryService>()
                   .Setup(s => s.FindByDownloadId(_trackedDownload.DownloadItem.DownloadId))
@@ -108,50 +110,50 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
         [TestCase(DownloadItemStatus.Queued)]
         [TestCase(DownloadItemStatus.Paused)]
         [TestCase(DownloadItemStatus.Warning)]
-        public void should_not_process_if_download_status_isnt_completed(DownloadItemStatus status)
+        public async Task should_not_process_if_download_status_isnt_completed(DownloadItemStatus status)
         {
             _trackedDownload.DownloadItem.Status = status;
 
-            Subject.Check(_trackedDownload);
+            await Subject.Check(_trackedDownload);
 
             AssertNotReadyToImport();
         }
 
         [Test]
-        public void should_not_process_if_matching_history_is_not_found_and_no_category_specified()
+        public async Task should_not_process_if_matching_history_is_not_found_and_no_category_specified()
         {
             _trackedDownload.DownloadItem.Category = null;
             GivenNoGrabbedHistory();
 
-            Subject.Check(_trackedDownload);
+            await Subject.Check(_trackedDownload);
 
             AssertNotReadyToImport();
         }
 
         [Test]
-        public void should_process_if_matching_history_is_not_found_but_category_specified()
+        public async Task should_process_if_matching_history_is_not_found_but_category_specified()
         {
             _trackedDownload.DownloadItem.Category = "tv";
             GivenNoGrabbedHistory();
             GivenSeriesMatch();
 
-            Subject.Check(_trackedDownload);
+            await Subject.Check(_trackedDownload);
 
             AssertReadyToImport();
         }
 
         [Test]
-        public void should_not_process_if_output_path_is_empty()
+        public async Task should_not_process_if_output_path_is_empty()
         {
             _trackedDownload.DownloadItem.OutputPath = default(OsPath);
 
-            Subject.Check(_trackedDownload);
+            await Subject.Check(_trackedDownload);
 
             AssertNotReadyToImport();
         }
 
         [Test]
-        public void should_not_process_if_the_download_cannot_be_tracked_using_the_source_title_as_it_was_initiated_externally()
+        public async Task should_not_process_if_the_download_cannot_be_tracked_using_the_source_title_as_it_was_initiated_externally()
         {
             GivenABadlyNamedDownload();
 
@@ -162,19 +164,19 @@ namespace NzbDrone.Core.Test.Download.CompletedDownloadServiceTests
                                new ImportResult(new ImportDecision(new LocalEpisode { Path = @"C:\TestPath\Droned.S01E01.mkv" }))
                            });
 
-            Subject.Check(_trackedDownload);
+            await Subject.Check(_trackedDownload);
 
             AssertNotReadyToImport();
         }
 
         [Test]
-        public void should_not_process_when_there_is_a_title_mismatch()
+        public async Task should_not_process_when_there_is_a_title_mismatch()
         {
             Mocker.GetMock<IParsingService>()
                   .Setup(s => s.GetSeriesMatch("Drone.S01E01.HDTV"))
                   .Returns(new FindSeriesResult((Series)null, SeriesMatchType.Title));
 
-            Subject.Check(_trackedDownload);
+            await Subject.Check(_trackedDownload);
 
             AssertNotReadyToImport();
         }
